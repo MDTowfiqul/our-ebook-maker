@@ -60,6 +60,10 @@
   /* Visible keyboard focus everywhere. */
   a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
   .dark a:focus-visible,.dark button:focus-visible,.dark input:focus-visible,.dark select:focus-visible,.dark textarea:focus-visible{outline-color:var(--accent-bright)}
+  /* Respect reduced motion: no drawer/collapse transitions. */
+  @media (prefers-reduced-motion: reduce){
+    #drawer,#drawer-overlay,.collapse-toggle .collapse-chev{transition:none}
+  }
 </style>
 </head>
 <body class="bg-[#f7f4ee] text-[#1f1b16] dark:bg-[#161513] dark:text-[#efe9de] min-h-screen pb-28">
@@ -96,12 +100,12 @@
     <div class="mt-5">
       <p class="font-medium flex items-center gap-2"><span class="ua-icon" data-ua="settings"></span><span data-bn="থিমের রং" data-en="Theme Colour">Theme Colour</span></p>
       <div class="flex gap-3 mt-3 px-1">
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="ember" style="background:#2b1d12" title="Ember"></button>
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="purple" style="background:#33248f" title="Purple"></button>
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="emerald" style="background:#065f46" title="Emerald"></button>
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="ocean" style="background:#0c4a6e" title="Ocean"></button>
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="crimson" style="background:#881337" title="Crimson"></button>
-        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="amber" style="background:#713f12" title="Amber"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="ember" style="background:#2b1d12" title="Ember" aria-label="Theme: Ember" aria-pressed="false"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="purple" style="background:#33248f" title="Purple" aria-label="Theme: Purple" aria-pressed="false"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="emerald" style="background:#065f46" title="Emerald" aria-label="Theme: Emerald" aria-pressed="false"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="ocean" style="background:#0c4a6e" title="Ocean" aria-label="Theme: Ocean" aria-pressed="false"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="crimson" style="background:#881337" title="Crimson" aria-label="Theme: Crimson" aria-pressed="false"></button>
+        <button class="swatch w-9 h-9 rounded-lg border border-black/10" data-setcolor="amber" style="background:#713f12" title="Amber" aria-label="Theme: Amber" aria-pressed="false"></button>
       </div>
       <button id="drawer-theme-btn" class="mt-3 w-full flex items-center gap-3 bg-[#efe9df] dark:bg-[#262421] border border-[#e6dfd2] dark:border-[#3a342b] rounded-2xl px-4 py-3 font-medium">
         <span class="ua-icon" data-ua="moon" id="drawer-theme-icon-moon"></span><span class="ua-icon hidden" data-ua="sun" id="drawer-theme-icon-sun"></span><span data-bn="দিন / রাত" data-en="Day / Night">Day / Night</span><span class="flex-1"></span><span id="drawer-theme-label">Dark</span>
@@ -128,7 +132,7 @@
       <span data-bn=", পরিষ্কার ইবুক নিন" data-en=", clean ebook out">, clean ebook out</span>
     </h1>
     <p class="text-white/75 mt-2 text-sm sm:text-base" data-bn="Muse আপনার PDF পড়ে (Bijoy-সহ), প্রুফরিড করে ফরম্যাট করা Google Doc দেবে — তারপর এই সাইট সেই Doc থেকে EPUB ও Kindle ফরম্যাট বানাবে।" data-en="Muse reads your PDF (Bijoy included), proofreads it, and hands you a formatted Google Doc — then this site turns that Doc into EPUB and Kindle formats.">Muse reads your PDF (Bijoy included), proofreads it, and hands you a formatted Google Doc — then this site turns that Doc into EPUB and Kindle formats.</p>
-    <p class="text-white/70 text-sm mt-3 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#ff9e6e]"></span><span data-bn="১০০% ফ্রি • সাইন-আপ নেই • এই সাইট কিছু আপলোড করে না" data-en="100% free • No sign-up • This site uploads nothing">100% free • No sign-up • This site uploads nothing</span></p>
+    <p class="text-white/70 text-sm mt-3 flex items-center gap-2"><span data-bn="১০০% ফ্রি • সাইন-আপ নেই • এই সাইট কিছু আপলোড করে না" data-en="100% free • No sign-up • This site uploads nothing">100% free • No sign-up • This site uploads nothing</span></p>
     <div class="hero-cover" aria-hidden="true"><span class="hero-cover-mark">***</span></div>
   </section>
 
@@ -143,6 +147,7 @@
       <li><b data-bn="সবার জন্য, সবার সাথে শেয়ার করতে" data-en="For everyone, to share with everyone">For everyone, to share with everyone</b> — <span data-bn="শেয়ার করা যাবে শুধু তখনই, যখন বইটি ১০+ বছরের পুরোনো, অথবা লেখক/প্রকাশক নিজে PDF প্রকাশ করেছেন বা অনলাইনে শেয়ার করতে আপত্তি নেই বলে জানিয়েছেন।" data-en="you may share it only when the book is 10+ years old, OR the writer or publisher has published the PDF publicly themselves or has no problem with it being shared online.">you may share it only when the book is 10+ years old, OR the writer or publisher has published the PDF publicly themselves or has no problem with it being shared online.</span></li>
     </ol>
     <p class="mt-3 text-base" data-bn="শেয়ার করার মতো ইবুক তৈরি হলে Our Boighar-এ দেওয়ার জন্য বইটি Our Boighar কমিউনিটিতে (সাইটের About পেজে দেওয়া Facebook গ্রুপ / Telegram) পাঠান — যাচাই করে লাইব্রেরিতে যোগ করা হবে।" data-en="When you have an ebook that may be shared, send it to the Our Boighar community (Facebook group / Telegram linked on the site's About page) so it can be checked and added to the library.">When you have an ebook that may be shared, send it to the Our Boighar community (Facebook group / Telegram linked on the site's About page) so it can be checked and added to the library.</p>
+    <button class="videoAd-open bg-[#efe9df] dark:bg-[#262421] border border-[#d8cdb8] dark:border-[#3a342b] rounded-lg px-4 py-3 font-medium mt-4 flex items-center gap-2"><span class="ua-icon" data-ua="play-pause"></span><span data-bn="২ মিনিটের ভিডিও টিউটোরিয়াল দেখুন" data-en="Watch the 2-minute tutorial">Watch the 2-minute tutorial</span></button>
   </section>
 
   <section id="step1" class="bg-[#fdfbf7] dark:bg-[#1c1a18] rounded-2xl shadow p-5 mt-6">
@@ -167,7 +172,7 @@
   <section id="museRoute" class="bg-[#fdfbf7] dark:bg-[#1c1a18] rounded-2xl shadow p-5">
     <h2 class="serif text-xl sm:text-2xl font-semibold" data-bn="২. Muse রুট — স্ক্যান করা PDF থেকে Google Doc (সহজ উপায়)" data-en="2. Muse route — scanned PDF to Google Doc (the easy way)">2. Muse route — scanned PDF to Google Doc (the easy way)</h2>
     <p class="text-sm text-[#5e554a] dark:text-[#aaa398] mt-2" data-bn="এই সাইট নিজে Muse-কে ডাকতে পারে না — কাজটি Muse চ্যাটেই হয়, আর এই সাইট তারপরের ধাপগুলো করে। তাই এই রুটে কোনো ব্রাউজার OCR, Resume বা key লাগে না।" data-en="This site itself cannot call Muse — that part happens in a Muse chat, and this site does the steps after it. So this route needs no browser OCR, no Resume, and no API key.">This site itself cannot call Muse — that part happens in a Muse chat, and this site does the steps after it. So this route needs no browser OCR, no Resume, and no API key.</p>
-    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-4 text-left" data-target="collapse-vpn"><span data-bn=" বাংলাদেশ থেকে Muse অ্যাকাউন্ট খুলতে পারছেন না?" data-en=" No Muse account yet? (Bangladesh users)"> No Muse account yet? (Bangladesh users)</span><span class="collapse-chev"></span></button>
+    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-4 text-left" data-target="collapse-vpn" aria-expanded="false" aria-controls="collapse-vpn"><span data-bn=" বাংলাদেশ থেকে Muse অ্যাকাউন্ট খুলতে পারছেন না?" data-en=" No Muse account yet? (Bangladesh users)"> No Muse account yet? (Bangladesh users)</span><span class="collapse-chev">⌄</span></button>
     <div id="collapse-vpn" class="hidden bg-[#efe9df] dark:bg-[#262421] border border-[#ddd5c2] dark:border-[#3a342b] rounded-lg p-4 mt-2 text-base">
       <p data-bn="বাংলাদেশে Muse সরাসরি পাওয়া যায় না — USA VPN দিয়ে অ্যাকাউন্ট খুলতে হয়।" data-en="Muse is not directly available in Bangladesh — you open an account with a USA VPN.">Muse is not directly available in Bangladesh — you open an account with a USA VPN.</p>
       <ol class="list-decimal pl-5 mt-2 space-y-1">
@@ -223,7 +228,7 @@
         <button id="coverTextBtn" class="accent-bg text-white border border-transparent rounded-lg px-2 py-3 font-medium text-sm"><span data-bn="লেখা-প্রচ্ছদ বানান" data-en="Make a text cover">Make a text cover</span><br><span data-bn="(আবার চাপলে নতুন স্টাইল)" data-en="(tap again for a new style)">(tap again for a new style)</span></button>
       </div>
       <p id="coverStatus" class="text-sm text-[#6e675c] dark:text-[#8a847a] mt-3"></p>
-      <img id="coverImg" class="hidden w-40 rounded-lg shadow mt-3" alt="">
+      <img id="coverImg" class="hidden w-40 rounded-lg shadow mt-3" alt="Selected cover">
       <div><button id="coverUseBtn" class="hidden accent-bg text-white rounded-lg px-4 py-3 font-medium mt-3 items-center gap-2" data-bn="Use as cover" data-en="Use as cover"><span class="ua-icon" data-ua="upload"></span><span data-bn="Use as cover" data-en="Use as cover">Use as cover</span></button></div>
       <div id="coverCarouselWrap" class="hidden mt-3">
         <div class="flex items-center gap-2">
@@ -234,7 +239,7 @@
         <p class="text-sm text-[#6e675c] dark:text-[#8a847a] mt-1" data-bn="ডানে/বামে সোয়াইপ করে কভার দেখুন, পছন্দেরটিতে “Use as cover” চাপুন।" data-en="Swipe left/right to browse the covers, then tap “Use as cover” on the one you like.">Swipe left/right to browse the covers, then tap “Use as cover” on the one you like.</p>
       </div>
     </div>
-    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-5 text-left" data-target="collapse-formats"><span data-bn="কোন ফরম্যাট, কোন কাজে?" data-en="Which format, for which work?">Which format, for which work?</span><span class="collapse-chev"></span></button>
+    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-5 text-left" data-target="collapse-formats" aria-expanded="false" aria-controls="collapse-formats"><span data-bn="কোন ফরম্যাট, কোন কাজে?" data-en="Which format, for which work?">Which format, for which work?</span><span class="collapse-chev">⌄</span></button>
     <div id="collapse-formats" class="hidden bg-[#efe9df] dark:bg-[#262421] border border-[#ddd5c2] dark:border-[#3a342b] rounded-lg p-4 mt-2">
     <ul class="list-disc pl-5 mt-2 space-y-1 text-base">
       <li><b>EPUB</b> — <span data-bn="ফোন, ট্যাবলেট ও প্রায় সব রিডিং অ্যাপের জন্য সেরা (Apple Books, Google Play Books, Moon+ Reader, Our Boighar রিডার)।" data-en="best for phones, tablets and almost every reading app (Apple Books, Google Play Books, Moon+ Reader, the Our Boighar reader).">best for phones, tablets and almost every reading app (Apple Books, Google Play Books, Moon+ Reader, the Our Boighar reader).</span></li>
@@ -248,7 +253,7 @@
     <div class="grid grid-cols-1 gap-2 mt-3">
       <button id="proofEpubBtn" class="accent-bg text-white rounded-lg px-5 py-3 font-medium disabled:opacity-50 flex items-center justify-center gap-2" disabled><span class="ua-icon" data-ua="download"></span><span data-bn="EPUB ডাউনলোড" data-en="Download EPUB">Download EPUB</span></button>
     </div>
-    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-5 text-left" data-target="collapse-manual"><span data-bn="EPUB মনমতো না হলে — হাতে করে বানান" data-en="If the Maker's EPUB is not what you want — do it by hand">If the Maker's EPUB is not what you want — do it by hand</span><span class="collapse-chev"></span></button>
+    <button class="collapse-toggle w-full flex justify-between items-center accent-bg text-white border border-transparent rounded-lg px-4 py-3 font-medium mt-5 text-left" data-target="collapse-manual" aria-expanded="false" aria-controls="collapse-manual"><span data-bn="EPUB মনমতো না হলে — হাতে করে বানান" data-en="If the Maker's EPUB is not what you want — do it by hand">If the Maker's EPUB is not what you want — do it by hand</span><span class="collapse-chev">⌄</span></button>
     <div id="collapse-manual" class="hidden bg-[#efe9df] dark:bg-[#262421] border border-[#ddd5c2] dark:border-[#3a342b] rounded-lg p-4 mt-2">
     <p class="text-sm text-[#5e554a] dark:text-[#aaa398] mt-1" data-bn="নিচের Kindle অংশের EPUB-first নিয়মের ব্যতিক্রম এটাই — এটা কাজ করে শুধু তখনই, যখন প্রচ্ছদ আর ক্রেডিট আপনি নিজে ডকুমেন্টে ঢুকিয়ে দেবেন।" data-en="This is the exception to the EPUB-first rule in the Kindle section below — it works only because you put the cover and credit into the document yourself first.">This is the exception to the EPUB-first rule in the Kindle section below — it works only because you put the cover and credit into the document yourself first.</p>
     <ol class="list-decimal pl-5 mt-2 space-y-1 text-base">
@@ -279,9 +284,9 @@
 
 
 
-  <div id="guideModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+  <div id="guideModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
     <div class="bg-[#fdfbf7] dark:bg-[#1c1a18] rounded-2xl shadow-sm max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto">
-      <h3 class="serif text-xl font-semibold flex items-center gap-2"><span class="ua-icon" data-ua="info"></span><span data-bn="গাইড — যেভাবে ইবুক বানাবেন" data-en="Guide — how to make an ebook">Guide — how to make an ebook</span></h3>
+      <h3 id="guideModalTitle" class="serif text-xl font-semibold flex items-center gap-2"><span class="ua-icon" data-ua="info"></span><span data-bn="গাইড — যেভাবে ইবুক বানাবেন" data-en="Guide — how to make an ebook">Guide — how to make an ebook</span></h3>
       <ol class="list-decimal pl-5 mt-4 space-y-2 text-base">
         <li><b data-bn="আপনার বই (ধাপ ১):" data-en="Your book (Step 1):">Your book (Step 1):</b> <span data-bn="শিরোনাম ও লেখক। স্ক্যান করা PDF এখানে দেবেন না।" data-en="title and author. Your scanned PDF does not go here.">title and author. Your scanned PDF does not go here.</span></li>
         <li><b data-bn="Muse রুট (ধাপ ২):" data-en="Muse route (Step 2):">Muse route (Step 2):</b> <span data-bn="Muse চ্যাটে স্ক্যান করা PDF attach করুন, পুরো প্রম্পট পেস্ট করুন, Google Doc লিঙ্কটি নিন — Muse পুরো বই স্বয়ংক্রিয়ভাবে শেষ করে। Muse Bijoy কনভার্সন ও প্রুফরিড করে।" data-en="attach the scanned PDF in a Muse chat, paste the full prompt, and take the Google Doc link — Muse finishes the whole book automatically. Muse handles Bijoy conversion and proofreading.">attach the scanned PDF in a Muse chat, paste the full prompt, and take the Google Doc link — Muse finishes the whole book automatically. Muse handles Bijoy conversion and proofreading.</span></li>
@@ -298,9 +303,9 @@
 
 
 
-  <div id="museDirectModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+  <div id="museDirectModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="museDirectModalTitle">
     <div class="bg-[#fdfbf7] dark:bg-[#1c1a18] rounded-2xl shadow-sm max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto">
-      <h3 class="serif text-xl font-semibold" data-bn="Muse দিয়ে PDF থেকে Google Doc — পুরো প্রম্পট" data-en="PDF to Google Doc with Muse — the full prompt">PDF to Google Doc with Muse — the full prompt</h3>
+      <h3 id="museDirectModalTitle" class="serif text-xl font-semibold" data-bn="Muse দিয়ে PDF থেকে Google Doc — পুরো প্রম্পট" data-en="PDF to Google Doc with Muse — the full prompt">PDF to Google Doc with Muse — the full prompt</h3>
       <p class="text-base mt-2" data-bn="Muse চ্যাটে PDF attach করে নিচের পুরো লেখাটি একই মেসেজে পেস্ট করুন — Muse পুরো বইটি নিজে নিজে শেষ করবে, মাঝে অনুমতি চাইবে না।" data-en="In a Muse chat, attach the PDF and paste the whole text below in the same message — Muse finishes the whole book on its own, without asking permission in between.">In a Muse chat, attach the PDF and paste the whole text below in the same message — Muse finishes the whole book on its own, without asking permission in between.</p>
       <textarea id="museDirectPromptText" readonly rows="12" class="w-full border border-[#d8cdb8] rounded-lg p-3 text-sm mt-3">I am attaching a PDF of an old, copyright-free (public domain) book. Extract all of its text (if the PDF is in legacy Bijoy/SutonnyMJ encoding, convert it to Unicode Bangla), then digitize and proofread it following the strict guidelines below, and finally create a formatted Google Doc from the finished Markdown and send me the link and the downloadable file. No cover-page or artwork description notes — the document must begin directly with the book title.
 
@@ -367,9 +372,9 @@ Follow the original book's style throughout: the finished document must look and
     </div>
   </div>
 
-  <div id="privacyModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+  <div id="privacyModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle">
     <div class="bg-[#fdfbf7] dark:bg-[#1c1a18] rounded-2xl shadow-sm max-w-md w-full p-5 max-h-[85vh] overflow-y-auto">
-      <h3 class="serif text-xl font-semibold" data-bn="গোপনীয়তা নীতি" data-en="Privacy policy">Privacy policy</h3>
+      <h3 id="privacyModalTitle" class="serif text-xl font-semibold" data-bn="গোপনীয়তা নীতি" data-en="Privacy policy">Privacy policy</h3>
       <p class="text-base mt-3" data-bn="এই সাইটের কোনো সার্ভার নেই, কোনো অ্যাকাউন্ট নেই, কিছু আপলোড হয় না। .docx পড়া আর EPUB বানানো সব আপনার ব্রাউজার ট্যাবেই হয়। আপনার স্ক্যান করা PDF শুধু আপনার নিজের Muse চ্যাটে যায় — এই সাইট সেটি কখনো দেখে না, আপলোডও করে না। একটাই ব্যতিক্রম প্রচ্ছদ খোঁজা: “Find a cover online” চাপলে শুধু আপনার লেখা বইয়ের নাম ও লেখক সার্চ কোয়েরি হিসেবে Open Library ও Google Books-এ যায় — আপনার ফাইল কখনো পাঠানো হয় না।" data-en="This site has no server, no account, and nothing is uploaded. Reading the .docx and building EPUB all happen in your browser tab. Your scanned PDF goes only to your own Muse chat — this site never sees it and never uploads it. The one exception is cover search: when you tap “Find a cover online”, only the title and author you typed are sent as a search query to Open Library and Google Books — your files are never sent.">This site has no server, no account, and nothing is uploaded. Reading the .docx and building EPUB all happen in your browser tab. Your scanned PDF goes only to your own Muse chat — this site never sees it and never uploads it. The one exception is cover search: when you tap “Find a cover online”, only the title and author you typed are sent as a search query to Open Library and Google Books — your files are never sent.</p>
       <div class="flex flex-wrap gap-2 mt-4">
         <button class="privacy-close bg-[#fdfbf7] dark:bg-[#262421] border border-[#d8cdb8] dark:border-[#3a342b] rounded-lg px-4 py-3 font-medium" data-bn="বন্ধ করুন" data-en="Close">Close</button>
@@ -378,10 +383,10 @@ Follow the original book's style throughout: the finished document must look and
   </div>
   </main>
 
-  <div id="videoAdModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+  <div id="videoAdModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="videoAdModalTitle">
     <div class="hero-bg text-white rounded-[20px] shadow-sm max-w-md w-full p-5">
       <p class="text-xs font-medium text-[var(--accent-bright)] flex items-center gap-2"><span class="ua-icon" data-ua="play-pause"></span><span data-bn="ভিডিও টিউটোরিয়াল" data-en="Video tutorial">Video tutorial</span></p>
-      <h3 class="serif text-xl font-semibold mt-2" data-bn="Our Ebook Maker — স্ক্যান করা PDF থেকে EPUB ইবুক বানানোর সম্পূর্ণ টিউটোরিয়াল" data-en="Our Ebook Maker — full tutorial: from scanned PDF to EPUB ebook">Our Ebook Maker — full tutorial: from scanned PDF to EPUB ebook</h3>
+      <h3 id="videoAdModalTitle" class="serif text-xl font-semibold mt-2" data-bn="Our Ebook Maker — স্ক্যান করা PDF থেকে EPUB ইবুক বানানোর সম্পূর্ণ টিউটোরিয়াল" data-en="Our Ebook Maker — full tutorial: from scanned PDF to EPUB ebook">Our Ebook Maker — full tutorial: from scanned PDF to EPUB ebook</h3>
       <p class="text-base mt-2 opacity-90" data-bn="আসল সাইটের স্ক্রিনশট দিয়ে ধাপে ধাপে — মাত্র ২ মিনিটে পুরো পদ্ধতি দেখে নিন।" data-en="Step by step with real screenshots of this site — the whole method in just 2 minutes.">Step by step with real screenshots of this site — the whole method in just 2 minutes.</p>
       <div class="flex flex-wrap gap-2 mt-4">
         <a href="https://youtu.be/KqrjLszaUYI" target="_blank" rel="noopener" class="videoAd-watch accent-bg text-white rounded-lg px-4 py-3 font-medium flex items-center gap-2"><span class="ua-icon" data-ua="play-pause"></span><span data-bn="ভিডিও দেখুন" data-en="Watch the video">Watch the video</span></a>

@@ -9,9 +9,7 @@
    the .docx is read locally with JSZip, and the PDF itself only ever
    goes to the user's own Muse chat. Libraries (CDN): JSZip for the
    .docx/EPUB work, Tailwind for styling, Google Fonts for text, and
-   lottie-web for the useAnimations icons (wired in icons.js).
-   (A dormant one-click PDF builder remains in this file from v13–v16
-   so the button can return; nothing calls it today.) */
+   lottie-web for the useAnimations icons (wired in icons.js). */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -60,7 +58,7 @@
     var dl2 = $('drawer-theme-label'); if (dl2) dl2.textContent = dark ? L('Dark', 'অন্ধকার') : L('Light', 'আলো');
     var cur = 'purple';
     try { cur = localStorage.getItem('oem-color') || 'ember'; } catch (e) {}
-    document.querySelectorAll('.swatch').forEach(function (s) { s.classList.toggle('on', s.getAttribute('data-setcolor') === cur); });
+    document.querySelectorAll('.swatch').forEach(function (s) { var on = s.getAttribute('data-setcolor') === cur; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   }
   function toggleTheme() {
     var on = document.documentElement.classList.toggle('dark');
@@ -79,17 +77,24 @@
     });
   });
   paintTheme();
+  var drawerTrigger = null;
   function openDrawer() {
     var d = $('drawer'), o = $('drawer-overlay');
+    if (d && d.classList.contains('-translate-x-full')) drawerTrigger = document.activeElement;
     if (d) d.classList.remove('-translate-x-full');
     if (o) { o.classList.remove('opacity-0', 'pointer-events-none'); }
     if (window.UA) window.UA.setMenu(true);
+    var dc = $('drawer-close');
+    if (dc) dc.focus();
   }
   function closeDrawer() {
     var d = $('drawer'), o = $('drawer-overlay');
+    var wasOpen = d && !d.classList.contains('-translate-x-full');
     if (d) d.classList.add('-translate-x-full');
     if (o) { o.classList.add('opacity-0', 'pointer-events-none'); }
     if (window.UA) window.UA.setMenu(false);
+    if (wasOpen && drawerTrigger && document.contains(drawerTrigger)) drawerTrigger.focus();
+    drawerTrigger = null;
   }
   var menuBtn = $('menu-btn');
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
@@ -105,11 +110,22 @@
       else { var el = $(t); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   });
+  /* Tab trap while the drawer is open: Tab/Shift+Tab cycles among the
+     drawer's focusable elements instead of leaving the drawer. */
+  var drawerEl = $('drawer');
+  if (drawerEl) drawerEl.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Tab') return;
+    var items = focusables(drawerEl);
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  });
   function setCollapse(id, open) {
     var body = $(id); if (!body) return;
     body.classList.toggle('hidden', !open);
     var btn = document.querySelector('.collapse-toggle[data-target="' + id + '"]');
-    if (btn) btn.classList.toggle('open', open);
+    if (btn) { btn.classList.toggle('open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
   }
   document.querySelectorAll('.collapse-toggle').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -156,6 +172,10 @@
   document.querySelectorAll('.videoAd-watch').forEach(function (b) {
     b.addEventListener('click', closeVideoAd);
   });
+  /* Watch button opens the video modal — never automatically. */
+  document.querySelectorAll('.videoAd-open').forEach(function (b) {
+    b.addEventListener('click', function () { openModal($('videoAdModal')); });
+  });
   (function () {
     var m = $('videoAdModal');
     if (m) m.addEventListener('click', function (ev) { if (ev.target === m) closeVideoAd(); });
@@ -186,8 +206,43 @@
   }
   function safeName(s) { return s.replace(/[^a-zA-Z0-9\u0980-\u09FF\u0600-\u06FF _-]+/g, '').trim().replace(/\s+/g, '-') || 'book'; }
 
-  function openModal(m) { if (m) m.classList.remove('hidden'); }
-  function closeModal(m) { if (m) m.classList.add('hidden'); }
+  var modalTriggers = {};
+  function focusables(el) {
+    if (!el) return [];
+    return Array.prototype.filter.call(el.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), function (n) { return !n.disabled; });
+  }
+  function openModal(m) {
+    if (!m) return;
+    if (m.id) modalTriggers[m.id] = document.activeElement;
+    m.classList.remove('hidden');
+    var f = focusables(m)[0];
+    if (f) f.focus();
+    else { m.setAttribute('tabindex', '-1'); m.focus(); }
+  }
+  function closeModal(m) {
+    if (!m) return;
+    m.classList.add('hidden');
+    var t = m.id ? modalTriggers[m.id] : null;
+    if (m.id) delete modalTriggers[m.id];
+    if (t && document.contains(t)) t.focus();
+  }
+  /* Escape closes whichever modal is open — the video modal goes
+     through closeVideoAd() so the dismissal is still remembered —
+     and otherwise closes the open drawer. */
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' && ev.keyCode !== 27) return;
+    var ids = ['guideModal', 'museDirectModal', 'privacyModal', 'videoAdModal'];
+    for (var i = 0; i < ids.length; i++) {
+      var m = $(ids[i]);
+      if (m && !m.classList.contains('hidden')) {
+        if (ids[i] === 'videoAdModal') closeVideoAd();
+        else closeModal(m);
+        return;
+      }
+    }
+    var d = $('drawer');
+    if (d && !d.classList.contains('-translate-x-full')) closeDrawer();
+  });
   /* v10: a .docx paragraph is XML — its properties (<w:pPr>, <w:rPr>,
      fonts, spacing, justification) are NOT text. The old code only
      unwrapped <w:t> elements and left every other tag in place, so a
@@ -818,163 +873,6 @@
     }
     proofEpubBtn.disabled = false;
   });
-  /* v13 one-click PDF: the book page is rendered in a hidden iframe
-     and rasterised to a real PDF with html2canvas + jsPDF — one tap,
-     no print dialog. Honest trade-off, stated in the guide: the PDF
-     pages are images, so the text is not selectable. Rasterising
-     (not a script text layout) is what keeps Bengali/Arabic shaping
-     correct, which text-based PDF libraries break. */
-  function buildBookHtml(md, title, author) {
-    var blocks = mdToBlocks(md);
-    var chapters = splitChapters(blocks, title);
-    var sections = ['<section class="titlepage"><h1>' + escapeHtml(title) + '</h1>' + (author ? '<p>' + escapeHtml(author) + '</p>' : '') + '</section>'];
-    /* v11: the first, heading-less section is the book's front matter
-       (title repeat, মূল / অনুবাদ / প্রকাশনা lines) — centre it like
-       the title page, but only when real chapters follow it. */
-    var hasHeaded = chapters.some(function (c) { return c.heading; });
-    chapters.forEach(function (ch, ci) {
-      var cls = (hasHeaded && ci === 0 && !ch.heading) ? 'chapter frontmatter' : 'chapter';
-      sections.push('<section class="' + cls + '">' + (ch.heading ? '<h2>' + escapeHtml(ch.title) + '</h2>' : '') + ch.blocks.map(blockToXhtml).join('\n') + '</section>');
-    });
-    sections.push('<section class="chapter">' + creditBlockHtml(title) + '</section>');
-    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;700&family=Noto+Serif+Bengali:wght@500;700&display=swap" rel="stylesheet"><style>'
-      + 'body{font-family:"Hind Siliguri","Noto Serif Bengali",serif;line-height:1.7;max-width:700px;margin:0 auto;padding:24px}'
-      + 'h1,h2,h3{text-align:center}p{text-align:justify;margin:0 0 1em 0}'
-      + '.titlepage{text-align:center;margin-top:30%}.titlepage p{text-align:center}.frontmatter p{text-align:center}.chapter{page-break-before:always}.titlepage{page-break-before:auto}'
-      + '</style></head><body>'
-      + sections.join('\n') + '</body></html>';
-  }
-  /* v14: paginate BEFORE rasterising. A browser canvas caps at
-     16,384 px tall — a long chapter rendered as one canvas silently
-     comes back blank, which is why v13 PDFs had a good first/last
-     page and blank pages between. Each page-group below is one A4
-     page tall (~990 px), so no canvas ever nears the cap, and a
-     paragraph is never cut in half across pages. */
-  var pdfRasterCode = [
-  "(function () {",
-  "  function fail() { try { window.parent.postMessage('oem-pdf-error', '*'); } catch (e) {} }",
-  "  function makePage(sec, w) {",
-  "    var d = document.createElement('div');",
-  "    d.className = sec.className;",
-  "    d.style.width = w + 'px';",
-  "    document.body.appendChild(d);",
-  "    return d;",
-  "  }",
-  "  function paginate() {",
-  "    var pages = [];",
-  "    var sections = document.querySelectorAll('section');",
-  "    var pagePx = 0;",
-  "    for (var si = 0; si < sections.length; si++) {",
-  "      var sec = sections[si];",
-  "      var w = sec.clientWidth || 700;",
-  "      if (!pagePx) pagePx = Math.round(w * 297 / 210);",
-  "      var pageDiv = makePage(sec, w);",
-  "      var kids = Array.prototype.slice.call(sec.children);",
-  "      for (var ki = 0; ki < kids.length; ki++) {",
-  "        var kid = kids[ki];",
-  "        var tag = kid.tagName;",
-  "        if ((tag === 'H2' || tag === 'H3') && pageDiv.children.length > 0 && pageDiv.offsetHeight > pagePx * 0.85) {",
-  "          pages.push(pageDiv); pageDiv = makePage(sec, w);",
-  "        }",
-  "        pageDiv.appendChild(kid);",
-  "        if (pageDiv.offsetHeight > pagePx && pageDiv.children.length > 1) {",
-  "          var last = pageDiv.lastChild;",
-  "          pages.push(pageDiv);",
-  "          pageDiv = makePage(sec, w);",
-  "          pageDiv.appendChild(last);",
-  "        }",
-  "      }",
-  "      if (pageDiv.children.length) pages.push(pageDiv);",
-  "    }",
-  "    return pages;",
-  "  }",
-  "  function start() {",
-  "    try {",
-  "      var pages = paginate();",
-  "      var pdf = new jspdf.jsPDF('p', 'mm', 'a4');",
-  "      var firstPage = true;",
-  "      var idx = 0;",
-  "      function next() {",
-  "        if (idx >= pages.length) {",
-  "          try { pdf.save(document.title + '.pdf'); } catch (e) { fail(); return; }",
-  "          try { window.parent.postMessage('oem-pdf-done', '*'); } catch (e) {}",
-  "          return;",
-  "        }",
-  "        try { window.parent.postMessage({ type: 'oem-pdf-progress', page: idx + 1, total: pages.length }, '*'); } catch (e) {}",
-  "        html2canvas(pages[idx], { scale: 1.5, backgroundColor: '#ffffff' }).then(function (canvas) {",
-  "          var pxPerMm = canvas.width / 210;",
-  "          var imgHmm = canvas.height / pxPerMm;",
-  "          var y = 0;",
-  "          while (y < imgHmm) {",
-  "            var sliceHmm = Math.min(297, imgHmm - y);",
-  "            var slicePx = Math.max(1, Math.round(sliceHmm * pxPerMm));",
-  "            var sc = document.createElement('canvas');",
-  "            sc.width = canvas.width; sc.height = slicePx;",
-  "            var ctx = sc.getContext('2d');",
-  "            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, sc.width, sc.height);",
-  "            ctx.drawImage(canvas, 0, -Math.round(y * pxPerMm));",
-  "            if (!firstPage) pdf.addPage(); else firstPage = false;",
-  "            pdf.addImage(sc.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, sliceHmm);",
-  "            y += sliceHmm;",
-  "          }",
-  "          idx++; next();",
-  "        }).catch(fail);",
-  "      }",
-  "      next();",
-  "    } catch (e) { fail(); }",
-  "  }",
-  "  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { setTimeout(start, 300); }); }",
-  "  else { setTimeout(start, 800); }",
-  "})();"
-  ].join("\n");
-  function makePdfDownload(md, title, author) {
-    finalStatusEl.textContent = L('Making the PDF… (one click — no print dialog. Long books can take a while.)',
-      'PDF বানানো হচ্ছে… (এক ক্লিকেই — কোনো প্রিন্ট ডায়ালগ নয়। বড় বইয়ে কিছুটা সময় লাগতে পারে।)');
-    var html = buildBookHtml(md, title, author);
-    var frame = document.createElement('iframe');
-    frame.style.position = 'fixed'; frame.style.left = '-12000px'; frame.style.top = '0';
-    frame.style.width = '794px'; frame.style.border = '0';
-    document.body.appendChild(frame);
-    var fdoc = frame.contentDocument || (frame.contentWindow && frame.contentWindow.document);
-    function cleanup() { if (frame.remove) frame.remove(); window.removeEventListener('message', onMsg); }
-    function fail() {
-      finalStatusEl.textContent = L('PDF could not be made — check your connection and try again.',
-        'PDF বানানো যায়নি — সংযোগ দেখে আবার চেষ্টা করুন।');
-      cleanup();
-    }
-    function onMsg(e) {
-      if (e.source !== frame.contentWindow) return;
-      if (e.data && e.data.type === 'oem-pdf-progress') {
-        finalStatusEl.textContent = L('Making the PDF… page ' + e.data.page + ' of ' + e.data.total + '.',
-          'PDF বানানো হচ্ছে… ' + e.data.total + ' পৃষ্ঠার মধ্যে ' + e.data.page + ' নম্বর।');
-        return;
-      }
-      if (e.data === 'oem-pdf-done') {
-        finalStatusEl.textContent = L('PDF downloaded.', 'PDF ডাউনলোড হয়েছে।');
-        cleanup();
-      } else if (e.data === 'oem-pdf-error') { fail(); }
-    }
-    window.addEventListener('message', onMsg);
-    try {
-      fdoc.open(); fdoc.write(html); fdoc.close();
-      if (fdoc.body && fdoc.body.scrollHeight) { try { frame.style.height = fdoc.body.scrollHeight + 'px'; } catch (e) {} }
-    } catch (e) { fail(); return; }
-    var s1 = fdoc.createElement('script');
-    s1.onerror = fail;
-    s1.onload = function () {
-      var s2 = fdoc.createElement('script');
-      s2.onerror = fail;
-      s2.onload = function () {
-        var s3 = fdoc.createElement('script');
-        s3.textContent = pdfRasterCode;
-        fdoc.body.appendChild(s3);
-      };
-      s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-      fdoc.body.appendChild(s2);
-    };
-    s1.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-    fdoc.body.appendChild(s1);
-  }
 
   /* ---- Step 3: Google Doc .docx in, EPUB/PDF out ---- */
   if (docFileEl) docFileEl.addEventListener('change', async function () {

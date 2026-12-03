@@ -79,8 +79,8 @@ everyone uses the Muse route now, so the OCR engine, the
 proofreading panels, the API-key help and the document builder are
 gone. The page loads JSZip (for reading the uploaded .docx and
 building the EPUB), Tailwind (styling) and Google Fonts (text).
-The old one-click PDF builder's html2canvas/jsPDF are loaded on
-demand only by dormant code that nothing calls today.
+The old one-click PDF builder (html2canvas/jsPDF) was removed;
+nothing loads it anymore.
 
 ## Privacy
 
