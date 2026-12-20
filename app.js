@@ -264,6 +264,15 @@
        (noteref + aside) instead of pasting the text inline. Word's
        separator/continuation entries are skipped by their w:type,
        not by id — some builders number real notes from 0. */
+    /* v37: relationship targets, loaded before footnote parsing
+       so links inside footnotes resolve too. */
+    var relTargets = {};
+    var relsPart = zip.file('word/_rels/document.xml.rels');
+    if (relsPart) {
+      var relsText = await relsPart.async('string');
+      var relRe2 = /<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g, rm2;
+      while ((rm2 = relRe2.exec(relsText)) !== null) relTargets[rm2[1]] = decodeXmlEntities(rm2[2]);
+    }
     var footnotes = {};
     var fnFile = zip.file('word/footnotes.xml');
     if (fnFile) {
@@ -278,7 +287,7 @@
         var ft = [], fp;
         var fpRe = /<w:p[ >][\s\S]*?<\/w:p>/g;
         while ((fp = fpRe.exec(fm[2])) !== null) {
-          var fb = fp[0].replace(/<w:tab[^>]*\/>/g, ' ').replace(/<w:br[^>]*\/>/g, ' ');
+          var fb = inlineLinks(fp[0]).replace(/<w:tab[^>]*\/>/g, ' ').replace(/<w:br[^>]*\/>/g, ' ');
           var fparts = [], ftm;
           var ftRe = /<w:t[^>]*>([^<]*)<\/w:t>/g;
           while ((ftm = ftRe.exec(fb)) !== null) fparts.push(ftm[1]);
@@ -293,6 +302,23 @@
       return fragment.replace(/<w:footnoteReference[^>]*w:id="(\d+)"[^>]*\/?>(?:<\/w:footnoteReference>)?/g, function (m, id) {
         if (!Object.prototype.hasOwnProperty.call(footnotes, id)) return '';
         return '<w:r><w:t xml:space="preserve">[[FN:' + id + ']]</w:t></w:r>';
+      });
+    }
+    /* v37: keep the document's embedded links. A Word hyperlink's
+       address lives in the relationships part; without this the
+       EPUB kept the link text but lost the link itself (creator
+       name, source lines, courtesy links all went dead). Each
+       hyperlink becomes Markdown [text](url), which the EPUB
+       builder turns back into a real link. */
+    function inlineLinks(fragment) {
+      return fragment.replace(/<w:hyperlink[^>]*r:id="([^"]+)"[^>]*>([\s\S]*?)<\/w:hyperlink>/g, function (m, id, inner) {
+        var url = relTargets[id] || '';
+        var parts = [], tm;
+        var tRe = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+        while ((tm = tRe.exec(inner)) !== null) parts.push(tm[1]);
+        var text = parts.join('');
+        if (!url || !text) return inner;
+        return '<w:r><w:t xml:space="preserve">[' + text.replace(/\]/g, '') + '](' + url + ')</w:t></w:r>';
       });
     }
     /* Pass 1: collect blocks in document order. Tables become one line
@@ -311,7 +337,7 @@
             var cp;
             var cpRe = /<w:p[ >][\s\S]*?<\/w:p>/g;
             while ((cp = cpRe.exec(cm[0])) !== null) {
-              var cb = inlineFootnotes(cp[0]).replace(/<w:tab[^>]*\/>/g, ' ').replace(/<w:br[^>]*\/>/g, ' ');
+              var cb = inlineLinks(inlineFootnotes(cp[0])).replace(/<w:tab[^>]*\/>/g, ' ').replace(/<w:br[^>]*\/>/g, ' ');
               var ps = [], tr;
               var trRe = /<w:t[^>]*>([^<]*)<\/w:t>/g;
               while ((tr = trRe.exec(cb)) !== null) ps.push(tr[1]);
@@ -324,7 +350,7 @@
         }
         rows.forEach(function (r) { raw.push({ table: true, text: r }); });
       } else {
-        var p = inlineFootnotes(bm[1]);
+        var p = inlineLinks(inlineFootnotes(bm[1]));
         var style = (p.match(/<w:pStyle w:val="([^"]+)"/) || [])[1] || '';
         var body = p.replace(/<w:tab[^>]*\/>/g, ' ').replace(/<w:br[^>]*\/>/g, ' ');
         var parts = [], tm;
@@ -649,6 +675,8 @@
        line above in readers. Isolate "۝ + number" as one unit. */
     return escapeHtml(s)
       .replace(/۝([٠-٩]+)/g, '<span class="ayah">۝$1</span>')
+      /* v37: Markdown links from the document become real links. */
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
       .replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, '<em>$1</em>');
   }
   /* v32: our DOCXs store footnote text as " [content]". v33: keep
@@ -944,7 +972,7 @@
         if (!Object.prototype.hasOwnProperty.call(fnTexts, id)) return '';
         fnSeq += 1;
         var n = fnSeq;
-        asides += '<aside epub:type="footnote" id="fn' + n + '"><p>' + escapeHtml(cleanFnText(fnTexts[id])) + '</p></aside>';
+        asides += '<aside epub:type="footnote" id="fn' + n + '"><p>' + mdInline(cleanFnText(fnTexts[id])) + '</p></aside>';
         return '<a epub:type="noteref" href="#fn' + n + '" id="fnref' + n + '"><sup>' + n + '</sup></a>';
       });
       return html + asides;
