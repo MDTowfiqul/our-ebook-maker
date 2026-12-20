@@ -34,9 +34,15 @@ visitors are not shown it again.
    or make a text cover (tap the same button again for as many
    times as you like — the algorithm never repeats a fixed cycle),
    then fill in the ebook creator name (shown on the credit page)
-   and its optional link. The EPUB is built automatically in the
-   browser (it embeds the Hind Siliguri font so Bengali renders
-   correctly in Play Books' default font; the credit page reads
+   and its optional link. If the .docx itself carries a cover image
+   on its first page, the Maker picks it up as the cover by itself
+   (replace it above if you want a different one). The EPUB is built
+   automatically in the browser (it embeds the Hind Siliguri and
+   Noto Naskh Arabic fonts so Bengali and Arabic render correctly
+   in Play Books' default font; Word footnotes become popup
+   footnotes, the contents nest chapters and sections, long
+   chapters split at subheadings, and the file is compressed like
+   Calibre's output; the credit page reads
    "ইবুক নির্মাতা: <name>" and "সৌজন্যে: Our Ebook Maker ও Our
    Boighar"; title page, chapters on new pages, centred headings,
    justified text with Arabic paragraphs right-aligned, your cover
@@ -79,8 +85,8 @@ everyone uses the Muse route now, so the OCR engine, the
 proofreading panels, the API-key help and the document builder are
 gone. The page loads JSZip (for reading the uploaded .docx and
 building the EPUB), Tailwind (styling) and Google Fonts (text).
-The old one-click PDF builder (html2canvas/jsPDF) was removed;
-nothing loads it anymore.
+The old one-click PDF builder's html2canvas/jsPDF are loaded on
+demand only by dormant code that nothing calls today.
 
 ## Privacy
 

@@ -21,7 +21,7 @@
   var docFileEl = $('docFile'), docFileStatusEl = $('docFileStatus'), finalStatusEl = $('finalStatus');
   var proofEpubBtn = $('proofEpubBtn');
   var navHome = $('navHome'), navMuse = $('navMuse'), navEbook = $('navEbook'), navGuide = $('navGuide');
-  var state = { proofText: '', coverBlob: null, coverExt: 'png', textCoverBlob: null, footnotes: {} };
+  var state = { proofText: '', coverBlob: null, coverExt: 'png', coverAuto: false, docxCover: null, textCoverBlob: null, footnotes: {} };
 
   /* ---- Language (EN/BN toggle, like Our Boighar) ---- */
   var LANG = 'en';
@@ -205,6 +205,58 @@
     var doc = zip.file('word/document.xml');
     if (!doc) throw new Error('Not a readable .docx file.');
     var xml = await doc.async('string');
+    /* v33: cover from the document itself, like Calibre. If the first
+       image in the document sits before any text (a cover page image,
+       the shape our DOCX builder and Google Docs covers take), use it
+       as the cover when the user has not set one by hand. An image
+       that appears after text has started is an illustration, not a
+       cover, and is left alone. */
+    state.docxCover = null;
+    try {
+      var firstBlip = xml.search(/<a:blip[^>]*r:embed="([^"]+)"/);
+      var firstText = xml.search(/<w:t[ >]/);
+      if (firstBlip !== -1 && (firstText === -1 || firstBlip < firstText)) {
+        var embedId = (xml.slice(firstBlip).match(/r:embed="([^"]+)"/) || [])[1];
+        var relsFile = zip.file('word/_rels/document.xml.rels');
+        if (embedId && relsFile) {
+          var relsXml = await relsFile.async('string');
+          var relRe = /<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g, relM, target = null;
+          while ((relM = relRe.exec(relsXml)) !== null) { if (relM[1] === embedId) { target = relM[2]; break; } }
+          if (target) {
+            var mediaPath = target.replace(/^\//, '');
+            if (mediaPath.indexOf('word/') !== 0) mediaPath = 'word/' + mediaPath.replace(/^\.\//, '');
+            var mediaFile = zip.file(mediaPath);
+            if (mediaFile) {
+              var mediaBuf = await mediaFile.async('arraybuffer');
+              var extM = (mediaPath.match(/\.([a-zA-Z0-9]+)$/) || [])[1] || '';
+              var mime = /jpe?g/i.test(extM) ? 'image/jpeg' : (/png/i.test(extM) ? 'image/png' : (/gif/i.test(extM) ? 'image/gif' : ''));
+              if (mime && mediaBuf && mediaBuf.byteLength >= 10000) {
+                var coverBlob = new Blob([mediaBuf], { type: mime });
+                var bigEnough = true;
+                if (typeof Image !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+                  bigEnough = await new Promise(function (resolve) {
+                    try {
+                      var probe = new Image();
+                      var probeUrl = URL.createObjectURL(coverBlob);
+                      probe.onload = function () { var ok = probe.naturalWidth >= 200 && probe.naturalHeight >= 200; try { URL.revokeObjectURL(probeUrl); } catch (e) {} resolve(ok); };
+                      probe.onerror = function () { resolve(false); };
+                      probe.src = probeUrl;
+                    } catch (e) { resolve(true); }
+                  });
+                }
+                if (bigEnough) {
+                  state.docxCover = { blob: coverBlob, ext: mime === 'image/jpeg' ? 'jpg' : 'png', type: mime };
+                  if (!state.coverBlob || state.coverAuto) {
+                    showCover(URL.createObjectURL(coverBlob), 'cover.' + state.docxCover.ext, coverBlob, true);
+                    if (coverStatusEl) coverStatusEl.textContent = L('Cover taken from your document — replace it above if you want a different one.', 'কভার আপনার ডকুমেন্ট থেকে নেওয়া হয়েছে — অন্য কভার চাইলে উপরে বদলে দিন।');
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) { state.docxCover = null; }
     /* v30: real Word footnotes used to vanish silently — only the main
        document was read. v32: each footnote reference becomes a
        [[FN:id]] marker in the Markdown and the texts are kept on
@@ -281,11 +333,15 @@
         var text = decodeXmlEntities(parts.join('')).trim();
         if (!text) continue;
         var bold = /<w:b\/>|<w:b w:val="(1|true|on)"\/>/.test(p);
+        /* v34: keep the document's own centering (title blocks,
+           dividers, centred lines) the way Calibre does — the EPUB
+           used to justify everything but headings. */
+        var centered = /<w:jc w:val="center"\s*\/>/.test(p);
         var szs = [], szm;
         var szRe = /<w:sz(?:Cs)? w:val="(\d+)"/g;
         while ((szm = szRe.exec(p)) !== null) szs.push(parseInt(szm[1], 10));
         var maxSz = szs.length ? Math.max.apply(null, szs) : 0;
-        raw.push({ style: style, text: text, bold: bold, maxSz: maxSz });
+        raw.push({ style: style, text: text, bold: bold, maxSz: maxSz, centered: centered });
       }
     }
     /* Body size = the most common run size; headings are bold runs
@@ -324,7 +380,10 @@
       else if (/^Heading\s*3/i.test(b.style)) md.push('### ' + b.text);
       else if (b.bold && b.maxSz >= 40 && b.text.length <= 150) md.push('# ' + b.text);
       else if (b.bold && b.maxSz > bodySz && b.text.length <= 150) md.push('## ' + b.text);
-      else md.push(b.text);
+      /* v34: centred paragraphs carry a marker the EPUB builder
+         turns back into centred text (delete it in proofreading
+         to make the paragraph justified again). */
+      else md.push((b.centered ? '@@C@@ ' : '') + b.text);
     });
     flushTblRows();
     return md.join('\n\n');
@@ -361,12 +420,16 @@
     });
   }
   /* ---- Cover: upload first, else online, else text cover ---- */
-  function showCover(src, filename, blob) {
+  function showCover(src, filename, blob, auto) {
     coverImg.src = src;
     coverImg.classList.remove('hidden');
     if (coverUseBtn) coverUseBtn.classList.add('hidden');
-    /* The uploaded/generated file itself is what the ebook builder embeds. */
+    /* The uploaded/generated file itself is what the ebook builder embeds.
+       v33: auto marks a cover taken from the document itself, so a later
+       document upload may replace it; a cover the user set by hand is
+       never overridden. */
     state.coverBlob = blob || null;
+    state.coverAuto = !!auto;
     state.coverExt = (blob && blob.type && blob.type.indexOf('jpeg') !== -1) ? 'jpg' : 'png';
   }
   if (coverFileEl) coverFileEl.addEventListener('change', async function () {
@@ -578,15 +641,19 @@
     return escapeXml(s).replace(/'/g, '&#39;');
   }
   function mdInline(s) {
-    return escapeHtml(s).replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, '<em>$1</em>');
+    /* v35: the ayah-end mark ۝ is a combining enclosing mark —
+       left bare it overlaps the last word and clips against the
+       line above in readers. Isolate "۝ + number" as one unit. */
+    return escapeHtml(s)
+      .replace(/۝([٠-٩]+)/g, '<span class="ayah">۝$1</span>')
+      .replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, '<em>$1</em>');
   }
-  /* v32: our DOCXs store footnote text as " [content]" — strip the
-     leading space and the bracket wrapper so the popup shows the
-     reference itself, like Calibre's output. */
+  /* v32: our DOCXs store footnote text as " [content]". v33: keep
+     the text exactly as written, brackets included — the same
+     popup text Calibre produces from the same DOCX. Only the
+     leading space is trimmed. */
   function cleanFnText(t) {
-    var s = String(t || '').trim();
-    if (s.length >= 2 && s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.slice(1, -1).trim();
-    return s;
+    return String(t || '').trim();
   }
   /* First strong directional character: Arabic-script passages read
      right-to-left, everything else left-to-right. Used so Arabic
@@ -602,7 +669,7 @@
   }
   function mdToBlocks(md) {
     var blocks = [], para = [], ul = [], quote = [], tbl = [];
-    function flushPara() { if (para.length) { blocks.push({ t: 'p', text: para.join(' ') }); para = []; } }
+    function flushPara() { if (para.length) { var txt = para.join(' '); var centered = txt.indexOf('@@C@@ ') === 0; if (centered) txt = txt.slice(6); blocks.push({ t: 'p', text: txt, centered: centered }); para = []; } }
     function flushUl() { if (ul.length) { blocks.push({ t: 'ul', items: ul.slice() }); ul = []; } }
     function flushQuote() { if (quote.length) { blocks.push({ t: 'quote', text: quote.join(' ') }); quote = []; } }
     /* v32: consecutive "cell | cell" lines (the DOCX table form) and
@@ -664,12 +731,14 @@
     var html = '<h2>' + (bn ? 'এই ইবুক সম্পর্কে' : 'About this ebook') + '</h2>';
     /* v20: image-1 pattern — the creator name is a link when the
        optional Step 1 link box is filled, plain text otherwise. */
+    /* v35: the About block is centred, like the credit pages of
+       his own books; the creator's message below stays justified. */
     if (creditName()) {
       var cl = creditLink();
-      html += '<p>' + (bn ? 'ইবুক নির্মাতা: ' : 'Ebook creator: ')
+      html += '<p class="c">' + (bn ? 'ইবুক নির্মাতা: ' : 'Ebook creator: ')
         + (cl ? '<a href="' + escapeHtml(cl) + '">' + escapeHtml(creditName()) + '</a>' : escapeHtml(creditName())) + '</p>';
     }
-    html += '<p>' + (bn ? 'সৌজন্যে: ' : 'Courtesy: ')
+    html += '<p class="c">' + (bn ? 'সৌজন্যে: ' : 'Courtesy: ')
       + '<a href="https://mdtowfiqul.github.io/our-ebook-maker/">Our Ebook Maker</a>'
       + (bn ? ' ও ' : ' and ')
       + '<a href="https://mdtowfiqul.github.io/our-boighar/">Our Boighar</a></p>';
@@ -704,7 +773,7 @@
         }).join('') + '</tr>';
       }).join('') + '</table>';
     }
-    return '<p' + dir + '>' + mdInline(b.text) + '</p>';
+    return '<p' + (b.centered ? ' class="c"' : '') + dir + '>' + mdInline(b.text) + '</p>';
   }
   /* v16: shared chapter split. (1) The book's printed contents
      section is dropped — the digital linked headings are the
@@ -793,6 +862,11 @@
           } else state.coverFailed = true;
         }
       } catch (e) { cover = null; state.coverFailed = true; }
+    }
+    /* v33: last resort — the cover found inside the document. */
+    if (!cover && state.docxCover && state.docxCover.blob) {
+      cover = { blob: state.docxCover.blob, ext: state.docxCover.ext, type: state.docxCover.type };
+      state.coverFailed = false;
     }
     /* v16: final guard — a huge cover photo must never bloat the
        EPUB again, whatever path the cover arrived by. */
@@ -904,14 +978,20 @@
       });
     });
     files.forEach(function (f, i) { f.file = 'chap' + (i + 1) + '.xhtml'; });
-    /* v32: CSS matched to the Calibre pipeline (1.9 spacing, justified,
-       centred heading scale, naskh for Arabic, styled tables). */
+    /* v34: CSS matched to how Calibre actually renders the same
+       DOCX — book-like density (Calibre's per-paragraph classes
+       run 1.15-1.2 line-height with 2-10pt paragraph spacing,
+       overriding the pipeline's 1.9), Calibre's heading scale
+       (1.83/1.5/1.25em) and centred paragraphs kept centred.
+       Bengali conjuncts need a little more air than 1.2, so the
+       body sits at 1.3. */
     var epubCss = (fontBuf ? "@font-face{font-family:'Hind Siliguri';src:url('fonts/HindSiliguri-Regular.ttf');}" : '')
       + (naskhBuf ? "@font-face{font-family:'Noto Naskh Arabic';src:url('fonts/NotoNaskhArabic-Regular.ttf');}" : '')
-      + "body{font-family:'Hind Siliguri','Noto Naskh Arabic',serif;line-height:1.9;text-align:justify}"
-      + "h1{font-size:1.6em;text-align:center}h2{font-size:1.35em;text-align:center}h3{font-size:1.15em;text-align:center}"
-      + "p{margin:0 0 .8em}"
-      + "[dir=rtl]{text-align:right;font-family:'Noto Naskh Arabic','Hind Siliguri',serif}"
+      + "body{font-family:'Hind Siliguri','Noto Naskh Arabic',serif;line-height:1.3;text-align:justify}"
+      + "h1{font-size:1.83em;text-align:center;line-height:1.2;margin:0 0 12pt}h2{font-size:1.5em;text-align:center;line-height:1.2;margin:0 0 8pt}h3{font-size:1.25em;text-align:center;line-height:1.2;margin:0 0 6pt}"
+      + "p{margin:0 0 6pt}p.c{text-align:center}"
+      + "[dir=rtl]{text-align:right;font-family:'Noto Naskh Arabic','Hind Siliguri',serif;line-height:1.9}"
+      + ".ayah{unicode-bidi:isolate;white-space:nowrap}"
       + "p[dir=\"rtl\"]{text-align:right}li[dir=\"rtl\"]{text-align:right}"
       + "sup{font-size:.75em}aside[epub|type=\"footnote\"]{font-size:.9em}"
       + "table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.3em .5em;text-align:left}th{background:#eee}"
@@ -919,12 +999,17 @@
     var zip = new JSZip();
     zip.file('mimetype', 'application/epub', { compression: 'STORE' });
     zip.file('META-INF/container.xml', '<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
-    var manifest = '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>';
+    var manifest = '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="stylesheet.css" media-type="text/css"/>';
+    /* v33: one shared stylesheet (like Calibre) instead of an inline
+       <style> repeated in every chapter file. */
+    zip.file('OEBPS/stylesheet.css', epubCss);
     var spine = '';
     files.forEach(function (f, i) {
       manifest += '<item id="chap' + (i + 1) + '" href="' + f.file + '" media-type="application/xhtml+xml"/>';
       spine += '<itemref idref="chap' + (i + 1) + '"/>';
-      zip.file('OEBPS/' + f.file, '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>' + escapeHtml(f.title) + '</title><style>' + epubCss + '</style></head><body>' + f.body + '</body></html>');
+      /* v34 polish: declare the book language on every page (readers
+         use it for hyphenation/TTS); Calibre writes lang="en" here. */
+      zip.file('OEBPS/' + f.file, '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="' + lang + '" xml:lang="' + lang + '"><head><title>' + escapeHtml(f.title) + '</title><link rel="stylesheet" type="text/css" href="stylesheet.css"/></head><body>' + f.body + '</body></html>');
     });
     if (cover) {
       manifest += '<item id="cover" href="cover.' + cover.ext + '" media-type="' + cover.type + '" properties="cover-image"/>';
@@ -961,9 +1046,13 @@
         : '';
       return '<li><a href="' + f.file + '">' + escapeHtml(f.tocTitle) + '</a>' + subs + '</li>';
     }).join('');
-    zip.file('OEBPS/nav.xhtml', '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>' + escapeHtml(title) + '</title></head><body><nav epub:type="toc"><h2>' + navLabel + '</h2><ol>' + navDoc + '</ol></nav></body></html>');
+    zip.file('OEBPS/nav.xhtml', '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="' + lang + '" xml:lang="' + lang + '"><head><title>' + escapeHtml(title) + '</title></head><body><nav epub:type="toc"><h2>' + navLabel + '</h2><ol>' + navDoc + '</ol></nav></body></html>');
     zip.file('OEBPS/toc.ncx', '<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="' + uid + '"/><meta name="dtb:depth" content="' + (anySubs ? '2' : '1') + '"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>' + escapeXml(title) + '</text></docTitle><navMap>' + nav + '</navMap></ncx>');
-    return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
+    /* v33: DEFLATE everything except the mimetype (which stays
+       stored, first, per the EPUB spec). v32 stored every file
+       uncompressed, which made Maker EPUBs ~3x Calibre's size for
+       the same book. */
+    return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE', compressionOptions: { level: 9 } });
   }
   if (proofEpubBtn) proofEpubBtn.addEventListener('click', async function () {
     if (!state.proofText) return;
