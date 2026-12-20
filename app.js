@@ -366,7 +366,10 @@
       else if (/^Heading\s*2/i.test(b.style)) h2Count++;
       else if (/^Heading\s*3/i.test(b.style)) h3Count++;
     });
-    var shiftLevels = (!titleCount && h1Count === 1 && h2Count > 0 && h3Count > 0);
+    /* v36: Heading 3 may be absent (a book of chapters only) —
+       one Heading 1 + Heading 2 chapters + no Title style is
+       still the builder shape. */
+    var shiftLevels = (!titleCount && h1Count === 1 && h2Count > 0);
     var md = [], tblRows = [];
     function flushTblRows() { if (tblRows.length) { md.push(tblRows.join('\n')); tblRows = []; } }
     raw.forEach(function (b, i) {
@@ -839,12 +842,24 @@
     if (chapters.length > 1 && chapters[0].blocks.length && !chapters[0].heading) {
       chapters[0].navTitle = detectLang(title || '') === 'bn' ? 'প্রারম্ভিক অংশ' : 'Front matter';
     }
-    /* Title page first, credit page last — like a real book. */
-    var titleDir = paraDir(title) === 'rtl' ? ' dir="rtl"' : '';
-    var titleHtml = '<div style="text-align:center;margin-top:30%"' + titleDir + '><h1>' + escapeHtml(title) + '</h1>' + (author ? '<p>' + escapeHtml(author) + '</p>' : '') + '</div>';
-    var creditHtml = creditBlockHtml(title);
-    chapters.unshift({ title: title, html: titleHtml });
-    chapters.push({ title: 'About this ebook', html: creditHtml });
+    /* Title page first, credit page last — like a real book.
+       v36: a document that already carries its own title block
+       (front matter) and credit end — our Hadithbd DOCXs do —
+       keeps its own pages; the Maker's title/credit pages are
+       added only when the document lacks them, so nothing
+       duplicates. */
+    var ownCredit = blocks.some(function (b) { return (b.t === 'h1' || b.t === 'h2' || b.t === 'h3') && /এই ইবুক সম্পর্কে|About this ebook/.test(b.text); });
+    var hasFrontMatter = chapters.length > 1 && chapters[0].blocks.length && !chapters[0].heading;
+    if (hasFrontMatter) {
+      /* The document's title block opens the book: restore the
+         dropped title heading above its author/credit lines. */
+      chapters[0].blocks.unshift({ t: 'h1', text: title });
+    } else {
+      var titleDir = paraDir(title) === 'rtl' ? ' dir="rtl"' : '';
+      var titleHtml = '<div style="text-align:center;margin-top:30%"' + titleDir + '><h1>' + escapeHtml(title) + '</h1>' + (author ? '<p>' + escapeHtml(author) + '</p>' : '') + '</div>';
+      chapters.unshift({ title: title, html: titleHtml });
+    }
+    if (!ownCredit) chapters.push({ title: 'About this ebook', html: creditBlockHtml(title) });
     var lang = detectLang(md);
     var uid = 'urn:uuid:' + ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('oem-' + Date.now() + '-' + Math.floor(Math.random() * 1e9)));
     state.coverFailed = false;
