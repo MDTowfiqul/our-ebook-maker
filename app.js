@@ -935,12 +935,15 @@
         if (fres && fres.ok) fontBuf = await fres.arrayBuffer();
       } catch (e) { fontBuf = null; }
     }
-    /* v32: embed Noto Naskh Arabic too (shipped in this repo), so
-       Arabic passages render in a proper naskh face like the
-       Calibre-route EPUBs. Same fetch pattern as Hind Siliguri. */
+    /* v38: Arabic is set in Amiri Quran (shipped in this repo), a
+       mushaf face. Noto Naskh Arabic positions the ayah-end mark
+       ۝ (a combining enclosing circle) onto the previous letter,
+       so ayah endings overlapped the last word; Amiri Quran
+       places the circle and its number correctly. Same fetch
+       pattern as Hind Siliguri. */
     var naskhBuf = null;
-    var naskhUrls = ['NotoNaskhArabic-Regular.ttf',
-      'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notonaskharabic/NotoNaskhArabic-Regular.ttf'];
+    var naskhUrls = ['AmiriQuran-Regular.ttf',
+      'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/amiriquran/AmiriQuran-Regular.ttf'];
     for (var ni = 0; ni < naskhUrls.length && !naskhBuf; ni++) {
       try {
         var nres = await fetch(naskhUrls[ni]);
@@ -1029,11 +1032,11 @@
        Bengali conjuncts need a little more air than 1.2, so the
        body sits at 1.3. */
     var epubCss = (fontBuf ? "@font-face{font-family:'Hind Siliguri';src:url('fonts/HindSiliguri-Regular.ttf');}" : '')
-      + (naskhBuf ? "@font-face{font-family:'Noto Naskh Arabic';src:url('fonts/NotoNaskhArabic-Regular.ttf');}" : '')
-      + "body{font-family:'Hind Siliguri','Noto Naskh Arabic',serif;line-height:1.3;text-align:justify}"
+      + (naskhBuf ? "@font-face{font-family:'Amiri Quran';src:url('fonts/AmiriQuran-Regular.ttf');}" : '')
+      + "body{font-family:'Hind Siliguri','Amiri Quran',serif;line-height:1.3;text-align:justify}"
       + "h1{font-size:1.83em;text-align:center;line-height:1.2;margin:0 0 12pt}h2{font-size:1.5em;text-align:center;line-height:1.2;margin:0 0 8pt}h3{font-size:1.25em;text-align:center;line-height:1.2;margin:0 0 6pt}"
       + "p{margin:0 0 6pt}p.c{text-align:center}"
-      + "[dir=rtl]{text-align:right;font-family:'Noto Naskh Arabic','Hind Siliguri',serif;line-height:1.9}"
+      + "[dir=rtl]{text-align:right;font-family:'Amiri Quran','Hind Siliguri',serif;line-height:1.9}"
       + ".ayah{unicode-bidi:isolate;white-space:nowrap}"
       + "p[dir=\"rtl\"]{text-align:right}li[dir=\"rtl\"]{text-align:right}"
       + "sup{font-size:.75em}aside[epub|type=\"footnote\"]{font-size:.9em}"
@@ -1063,8 +1066,8 @@
       zip.file('OEBPS/fonts/HindSiliguri-Regular.ttf', fontBuf);
     }
     if (naskhBuf) {
-      manifest += '<item id="font-ar" href="fonts/NotoNaskhArabic-Regular.ttf" media-type="application/x-font-ttf"/>';
-      zip.file('OEBPS/fonts/NotoNaskhArabic-Regular.ttf', naskhBuf);
+      manifest += '<item id="font-ar" href="fonts/AmiriQuran-Regular.ttf" media-type="application/x-font-ttf"/>';
+      zip.file('OEBPS/fonts/AmiriQuran-Regular.ttf', naskhBuf);
     }
     var modified = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     zip.file('OEBPS/content.opf', '<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="bookid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:title>' + escapeXml(title) + '</dc:title><dc:creator>' + escapeXml(author || creditName()) + '</dc:creator><dc:publisher>Our Boighar</dc:publisher><dc:language>' + lang + '</dc:language><dc:identifier id="bookid">' + uid + '</dc:identifier><meta property="dcterms:modified">' + modified + '</meta>' + (cover ? '<meta name="cover" content="cover"/>' : '') + '</metadata><manifest>' + manifest + '</manifest><spine toc="ncx">' + spine + '</spine></package>');
