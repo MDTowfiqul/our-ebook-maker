@@ -8,8 +8,9 @@
    page set in Step 3. Nothing the user uploads leaves the browser:
    the .docx is read locally with JSZip, and the PDF itself only ever
    goes to the user's own Muse chat. Libraries (CDN): JSZip for the
-   .docx/EPUB work, Tailwind for styling, Google Fonts for text, and
-   lottie-web for the useAnimations icons (wired in icons.js). */
+   .docx/EPUB work, Tailwind for styling, Google Fonts for text.
+   (A dormant one-click PDF builder remains in this file from v13–v16
+   so the button can return; nothing calls it today.) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -20,7 +21,7 @@
   var docFileEl = $('docFile'), docFileStatusEl = $('docFileStatus'), finalStatusEl = $('finalStatus');
   var proofEpubBtn = $('proofEpubBtn');
   var navHome = $('navHome'), navMuse = $('navMuse'), navEbook = $('navEbook'), navGuide = $('navGuide');
-  var state = { proofText: '', coverBlob: null, coverExt: 'png', textCoverBlob: null };
+  var state = { proofText: '', coverBlob: null, coverExt: 'png', textCoverBlob: null, footnotes: {} };
 
   /* ---- Language (EN/BN toggle, like Our Boighar) ---- */
   var LANG = 'en';
@@ -49,16 +50,12 @@
   /* ---- v7: Boighar-style theme, drawer, collapsibles, panels, nav, guide pop-ups ---- */
   function paintTheme() {
     var dark = document.documentElement.classList.contains('dark');
-    var moon = $('theme-icon-moon'), sun = $('theme-icon-sun');
-    if (moon) moon.classList.toggle('hidden', dark);
-    if (sun) sun.classList.toggle('hidden', !dark);
-    var dMoon = $('drawer-theme-icon-moon'), dSun = $('drawer-theme-icon-sun');
-    if (dMoon) dMoon.classList.toggle('hidden', dark);
-    if (dSun) dSun.classList.toggle('hidden', !dark);
+    var tt = $('theme-toggle'); if (tt) tt.textContent = dark ? '☀️' : '🌙';
+    var di = $('drawer-theme-icon'); if (di) di.textContent = dark ? '☀️' : '🌙';
     var dl2 = $('drawer-theme-label'); if (dl2) dl2.textContent = dark ? L('Dark', 'অন্ধকার') : L('Light', 'আলো');
     var cur = 'purple';
-    try { cur = localStorage.getItem('oem-color') || 'ember'; } catch (e) {}
-    document.querySelectorAll('.swatch').forEach(function (s) { var on = s.getAttribute('data-setcolor') === cur; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    try { cur = localStorage.getItem('oem-color') || 'purple'; } catch (e) {}
+    document.querySelectorAll('.swatch').forEach(function (s) { s.classList.toggle('on', s.getAttribute('data-setcolor') === cur); });
   }
   function toggleTheme() {
     var on = document.documentElement.classList.toggle('dark');
@@ -77,24 +74,15 @@
     });
   });
   paintTheme();
-  var drawerTrigger = null;
   function openDrawer() {
     var d = $('drawer'), o = $('drawer-overlay');
-    if (d && d.classList.contains('-translate-x-full')) drawerTrigger = document.activeElement;
     if (d) d.classList.remove('-translate-x-full');
     if (o) { o.classList.remove('opacity-0', 'pointer-events-none'); }
-    if (window.UA) window.UA.setMenu(true);
-    var dc = $('drawer-close');
-    if (dc) dc.focus();
   }
   function closeDrawer() {
     var d = $('drawer'), o = $('drawer-overlay');
-    var wasOpen = d && !d.classList.contains('-translate-x-full');
     if (d) d.classList.add('-translate-x-full');
     if (o) { o.classList.add('opacity-0', 'pointer-events-none'); }
-    if (window.UA) window.UA.setMenu(false);
-    if (wasOpen && drawerTrigger && document.contains(drawerTrigger)) drawerTrigger.focus();
-    drawerTrigger = null;
   }
   var menuBtn = $('menu-btn');
   if (menuBtn) menuBtn.addEventListener('click', openDrawer);
@@ -110,22 +98,11 @@
       else { var el = $(t); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   });
-  /* Tab trap while the drawer is open: Tab/Shift+Tab cycles among the
-     drawer's focusable elements instead of leaving the drawer. */
-  var drawerEl = $('drawer');
-  if (drawerEl) drawerEl.addEventListener('keydown', function (ev) {
-    if (ev.key !== 'Tab') return;
-    var items = focusables(drawerEl);
-    if (!items.length) return;
-    var first = items[0], last = items[items.length - 1];
-    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
-    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
-  });
   function setCollapse(id, open) {
     var body = $(id); if (!body) return;
     body.classList.toggle('hidden', !open);
     var btn = document.querySelector('.collapse-toggle[data-target="' + id + '"]');
-    if (btn) { btn.classList.toggle('open', open); btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+    if (btn) { var chev = btn.querySelector('.collapse-chev'); if (chev) chev.textContent = open ? '▲' : '▼'; }
   }
   document.querySelectorAll('.collapse-toggle').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -159,9 +136,9 @@
     var m = $(id);
     if (m) m.addEventListener('click', function (ev) { if (ev.target === m) closeModal(m); });
   });
-  /* v31: video-ad popup — opens only from its Watch button, never
-     automatically. Closing it (button or backdrop) or tapping Watch
-     remembers the dismissal, so repeat visitors are not nagged. */
+  /* v31: video-ad popup — shows once per visitor, shortly after open.
+     Closing it (button or backdrop) or tapping Watch remembers the
+     dismissal, so repeat visitors are not nagged. */
   function closeVideoAd() {
     closeModal($('videoAdModal'));
     try { localStorage.setItem('oem-video-ad-seen', '1'); } catch (e) {}
@@ -172,14 +149,15 @@
   document.querySelectorAll('.videoAd-watch').forEach(function (b) {
     b.addEventListener('click', closeVideoAd);
   });
-  /* Watch button opens the video modal — never automatically. */
-  document.querySelectorAll('.videoAd-open').forEach(function (b) {
-    b.addEventListener('click', function () { openModal($('videoAdModal')); });
-  });
   (function () {
     var m = $('videoAdModal');
     if (m) m.addEventListener('click', function (ev) { if (ev.target === m) closeVideoAd(); });
   })();
+  try {
+    if (!localStorage.getItem('oem-video-ad-seen')) {
+      setTimeout(function () { openModal($('videoAdModal')); }, 1500);
+    }
+  } catch (e) {}
   function copyTextarea(id, btn, doneBn, doneEn) {
     var ta = $(id); if (!ta) return;
     var done = function () {
@@ -195,7 +173,7 @@
   document.querySelectorAll('.museDirect-open').forEach(function (b) { b.addEventListener('click', function () { openModal($('museDirectModal')); }); });
   document.querySelectorAll('.museDirect-close').forEach(function (b) { b.addEventListener('click', function () { closeModal($('museDirectModal')); }); });
   var copyMuseDirectBtn = $('copyMuseDirectBtn');
-  if (copyMuseDirectBtn) copyMuseDirectBtn.addEventListener('click', function () { copyTextarea('museDirectPromptText', copyMuseDirectBtn, 'কপি হয়েছে', 'Copied'); });
+  if (copyMuseDirectBtn) copyMuseDirectBtn.addEventListener('click', function () { copyTextarea('museDirectPromptText', copyMuseDirectBtn, 'কপি হয়েছে!', 'Copied!'); });
 
   function download(blob, filename) {
     var a = document.createElement('a');
@@ -206,43 +184,8 @@
   }
   function safeName(s) { return s.replace(/[^a-zA-Z0-9\u0980-\u09FF\u0600-\u06FF _-]+/g, '').trim().replace(/\s+/g, '-') || 'book'; }
 
-  var modalTriggers = {};
-  function focusables(el) {
-    if (!el) return [];
-    return Array.prototype.filter.call(el.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), function (n) { return !n.disabled; });
-  }
-  function openModal(m) {
-    if (!m) return;
-    if (m.id) modalTriggers[m.id] = document.activeElement;
-    m.classList.remove('hidden');
-    var f = focusables(m)[0];
-    if (f) f.focus();
-    else { m.setAttribute('tabindex', '-1'); m.focus(); }
-  }
-  function closeModal(m) {
-    if (!m) return;
-    m.classList.add('hidden');
-    var t = m.id ? modalTriggers[m.id] : null;
-    if (m.id) delete modalTriggers[m.id];
-    if (t && document.contains(t)) t.focus();
-  }
-  /* Escape closes whichever modal is open — the video modal goes
-     through closeVideoAd() so the dismissal is still remembered —
-     and otherwise closes the open drawer. */
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key !== 'Escape' && ev.keyCode !== 27) return;
-    var ids = ['guideModal', 'museDirectModal', 'privacyModal', 'videoAdModal'];
-    for (var i = 0; i < ids.length; i++) {
-      var m = $(ids[i]);
-      if (m && !m.classList.contains('hidden')) {
-        if (ids[i] === 'videoAdModal') closeVideoAd();
-        else closeModal(m);
-        return;
-      }
-    }
-    var d = $('drawer');
-    if (d && !d.classList.contains('-translate-x-full')) closeDrawer();
-  });
+  function openModal(m) { if (m) m.classList.remove('hidden'); }
+  function closeModal(m) { if (m) m.classList.add('hidden'); }
   /* v10: a .docx paragraph is XML — its properties (<w:pPr>, <w:rPr>,
      fonts, spacing, justification) are NOT text. The old code only
      unwrapped <w:t> elements and left every other tag in place, so a
@@ -257,21 +200,29 @@
   }
   async function parseDocxToMd(file) {
     if (typeof JSZip === 'undefined') throw new Error('The document library did not load — check connection and try again.');
+    state.footnotes = {};
     var zip = await JSZip.loadAsync(await file.arrayBuffer());
     var doc = zip.file('word/document.xml');
     if (!doc) throw new Error('Not a readable .docx file.');
     var xml = await doc.async('string');
     /* v30: real Word footnotes used to vanish silently — only the main
-       document was read. Now each footnote's text is inlined at its
-       reference as [number: text], so nothing is lost. ids 0 and 1 are
-       Word's separator and continuation marks, not real footnotes. */
+       document was read. v32: each footnote reference becomes a
+       [[FN:id]] marker in the Markdown and the texts are kept on
+       state.footnotes, so buildEpub can emit real popup footnotes
+       (noteref + aside) instead of pasting the text inline. Word's
+       separator/continuation entries are skipped by their w:type,
+       not by id — some builders number real notes from 0. */
     var footnotes = {};
     var fnFile = zip.file('word/footnotes.xml');
     if (fnFile) {
       var fnXml = await fnFile.async('string');
-      var fnRe = /<w:footnote[^>]*w:id="(\d+)"[^>]*>([\s\S]*?)<\/w:footnote>/g, fm;
+      /* The lookahead keeps <w:footnotes> (the root) and
+         <w:footnoteRef/> from matching as footnote entries. */
+      var fnRe = /<w:footnote(?=[\s>])([^>]*)>([\s\S]*?)<\/w:footnote>/g, fm;
       while ((fm = fnRe.exec(fnXml)) !== null) {
-        if (fm[1] === '0' || fm[1] === '1') continue;
+        var fid = (fm[1].match(/w:id="(\d+)"/) || [])[1];
+        if (fid == null) continue;
+        if (/w:type="(separator|continuationSeparator|continuationNotice)"/.test(fm[1])) continue;
         var ft = [], fp;
         var fpRe = /<w:p[ >][\s\S]*?<\/w:p>/g;
         while ((fp = fpRe.exec(fm[2])) !== null) {
@@ -282,13 +233,14 @@
           var ftext = decodeXmlEntities(fparts.join('')).trim();
           if (ftext) ft.push(ftext);
         }
-        if (ft.length) footnotes[fm[1]] = ft.join(' ');
+        if (ft.length) footnotes[fid] = ft.join(' ');
       }
     }
+    state.footnotes = footnotes;
     function inlineFootnotes(fragment) {
       return fragment.replace(/<w:footnoteReference[^>]*w:id="(\d+)"[^>]*\/?>(?:<\/w:footnoteReference>)?/g, function (m, id) {
-        if (!footnotes[id]) return '';
-        return '<w:r><w:t xml:space="preserve">[' + id + ': ' + escapeXml(footnotes[id]) + ']</w:t></w:r>';
+        if (!Object.prototype.hasOwnProperty.call(footnotes, id)) return '';
+        return '<w:r><w:t xml:space="preserve">[[FN:' + id + ']]</w:t></w:r>';
       });
     }
     /* Pass 1: collect blocks in document order. Tables become one line
@@ -344,16 +296,37 @@
     raw.forEach(function (b) { if (!b.table && b.maxSz) counts[b.maxSz] = (counts[b.maxSz] || 0) + 1; });
     var bodySz = 24, best = 0;
     Object.keys(counts).forEach(function (k) { if (counts[k] > best) { best = counts[k]; bodySz = parseInt(k, 10); } });
-    var md = [];
+    /* v32: some builders (our own DOCX builder) use Heading 1 for the
+       book title, Heading 2 for chapters and Heading 3 for sections,
+       with no Title style at all. Detect that shape — exactly one
+       Heading 1 with Heading 2 chapters and Heading 3 sections below
+       it — and shift levels so chapters stay chapters. Every other
+       shape keeps the Google Docs mapping (Title/H1/H2). */
+    var titleCount = 0, h1Count = 0, h2Count = 0, h3Count = 0;
+    raw.forEach(function (b) {
+      if (b.table) return;
+      if (/^Title/i.test(b.style)) titleCount++;
+      else if (/^Heading\s*1/i.test(b.style)) h1Count++;
+      else if (/^Heading\s*2/i.test(b.style)) h2Count++;
+      else if (/^Heading\s*3/i.test(b.style)) h3Count++;
+    });
+    var shiftLevels = (!titleCount && h1Count === 1 && h2Count > 0 && h3Count > 0);
+    var md = [], tblRows = [];
+    function flushTblRows() { if (tblRows.length) { md.push(tblRows.join('\n')); tblRows = []; } }
     raw.forEach(function (b, i) {
-      if (b.table) { md.push(b.text); return; }
+      /* v32: table rows stay on consecutive lines so mdToBlocks can
+         rebuild a real table instead of loose paragraphs. */
+      if (b.table) { tblRows.push(b.text); return; }
+      flushTblRows();
       if (/^Title/i.test(b.style)) md.push('# ' + b.text);
-      else if (/^Heading\s*1/i.test(b.style)) md.push('## ' + b.text);
-      else if (/^Heading\s*2/i.test(b.style)) md.push('### ' + b.text);
+      else if (/^Heading\s*1/i.test(b.style)) md.push((shiftLevels ? '# ' : '## ') + b.text);
+      else if (/^Heading\s*2/i.test(b.style)) md.push((shiftLevels ? '## ' : '### ') + b.text);
+      else if (/^Heading\s*3/i.test(b.style)) md.push('### ' + b.text);
       else if (b.bold && b.maxSz >= 40 && b.text.length <= 150) md.push('# ' + b.text);
       else if (b.bold && b.maxSz > bodySz && b.text.length <= 150) md.push('## ' + b.text);
       else md.push(b.text);
     });
+    flushTblRows();
     return md.join('\n\n');
   }
   /* v16: a phone photo can be 2400x3600 and 2.6 MB — that one file
@@ -505,10 +478,9 @@
     coverOnlineBtn.disabled = false;
   });
 
-  /* Text cover styles: solid paper and ink, generated by an algorithm.
-     Each tap advances the seed, so the design varies: three paper
-     stocks, three rule positions, three accent inks — flat paper and
-     ink throughout, never a gradient. */
+  /* Text cover styles: unlimited, generated by an algorithm. Each tap
+     advances the seed, so the design never repeats in a fixed cycle:
+     hue rotates by the golden angle, lightness and layout vary by seed. */
   var coverStyleIdx = 0;
   function mulberry32(a) {
     return function () {
@@ -520,17 +492,16 @@
   }
   function coverStyleFor(seed) {
     var rnd = mulberry32(seed * 1000 + 7);
-    var stocks = [
-      { bg: '#f7f1e3', spine: '#2b1d12', ink: '#1f1b16', author: '#5e554a' },
-      { bg: '#fdfbf7', spine: '#2b1d12', ink: '#1f1b16', author: '#5e554a' },
-      { bg: '#2b1d12', spine: '#171008', ink: '#f7f1e3', author: '#d8cdb8' }
-    ];
-    var accents = ['#b23c10', '#1f1b16', '#a55a05'];
-    var st = stocks[Math.floor(rnd() * stocks.length)];
+    var h1 = Math.floor((seed * 137.508) % 360);
+    var h2 = (h1 + 30 + Math.floor(rnd() * 40)) % 360;
+    var ha = (h1 + 150 + Math.floor(rnd() * 60)) % 360;
+    var layout = seed % 3;
     return {
-      bg: st.bg, spine: st.spine, ink: st.ink, author: st.author,
-      accent: accents[Math.floor(rnd() * accents.length)],
-      layout: Math.floor(rnd() * 3)
+      bg0: 'hsl(' + h1 + ', ' + (55 + Math.floor(rnd() * 20)) + '%, ' + (24 + Math.floor(rnd() * 10)) + '%)',
+      bg1: 'hsl(' + h2 + ', ' + (60 + Math.floor(rnd() * 20)) + '%, ' + (10 + Math.floor(rnd() * 8)) + '%)',
+      accent: 'hsl(' + ha + ', 85%, ' + (60 + Math.floor(rnd() * 10)) + '%)',
+      author: 'hsl(' + h1 + ', 70%, 85%)',
+      layout: layout
     };
   }
   function drawTextCover() {
@@ -540,19 +511,19 @@
     var cv = document.createElement('canvas');
     cv.width = 600; cv.height = 900;
     var ctx = cv.getContext('2d');
-    /* Flat paper, cloth spine, one rule: no gradients. */
-    ctx.fillStyle = st.bg; ctx.fillRect(0, 0, 600, 900);
-    ctx.fillStyle = st.spine; ctx.fillRect(0, 0, 36, 900);
+    var grad = ctx.createLinearGradient(0, 0, 0, 900);
+    grad.addColorStop(0, st.bg0); grad.addColorStop(1, st.bg1);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 600, 900);
     ctx.fillStyle = st.accent;
     if (st.layout === 0) { ctx.fillRect(240, 120, 120, 6); }
     else if (st.layout === 1) { ctx.fillRect(200, 840, 200, 6); }
     else { ctx.fillRect(240, 100, 120, 6); ctx.fillRect(240, 840, 120, 6); }
-    ctx.fillStyle = st.ink; ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
     var size = 54;
     var lines = [];
     function wrap() {
       lines = [];
-      ctx.font = '600 ' + size + 'px "Noto Serif Bengali", "Hind Siliguri", sans-serif';
+      ctx.font = '700 ' + size + 'px "Hind Siliguri", "Noto Serif Bengali", sans-serif';
       var words = title.split(/\s+/), line = '';
       words.forEach(function (w) {
         var test = line ? line + ' ' + w : w;
@@ -609,6 +580,14 @@
   function mdInline(s) {
     return escapeHtml(s).replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, '<em>$1</em>');
   }
+  /* v32: our DOCXs store footnote text as " [content]" — strip the
+     leading space and the bracket wrapper so the popup shows the
+     reference itself, like Calibre's output. */
+  function cleanFnText(t) {
+    var s = String(t || '').trim();
+    if (s.length >= 2 && s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.slice(1, -1).trim();
+    return s;
+  }
   /* First strong directional character: Arabic-script passages read
      right-to-left, everything else left-to-right. Used so Arabic
      paragraphs in the EPUB are right-aligned instead of justified. */
@@ -622,28 +601,44 @@
     return '';
   }
   function mdToBlocks(md) {
-    var blocks = [], para = [], ul = [], quote = [];
+    var blocks = [], para = [], ul = [], quote = [], tbl = [];
     function flushPara() { if (para.length) { blocks.push({ t: 'p', text: para.join(' ') }); para = []; } }
     function flushUl() { if (ul.length) { blocks.push({ t: 'ul', items: ul.slice() }); ul = []; } }
     function flushQuote() { if (quote.length) { blocks.push({ t: 'quote', text: quote.join(' ') }); quote = []; } }
+    /* v32: consecutive "cell | cell" lines (the DOCX table form) and
+       Markdown pipe tables become real table blocks. The |---|
+       separator row is structure, not content, so it is skipped. */
+    function flushTable() { if (tbl.length) { blocks.push({ t: 'table', rows: tbl }); tbl = []; } }
+    function tableCells(line) {
+      var s = line;
+      if (s.charAt(0) === '|') s = s.slice(1);
+      if (s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+      return s.split('|').map(function (c) { return c.trim(); });
+    }
     md.split('\n').forEach(function (raw) {
       var line = raw.trim();
-      if (!line) { flushPara(); flushUl(); flushQuote(); return; }
+      if (!line) { flushPara(); flushUl(); flushQuote(); flushTable(); return; }
       if (/^#{1,3}\s+/.test(line)) {
-        flushPara(); flushUl(); flushQuote();
+        flushPara(); flushUl(); flushQuote(); flushTable();
         var level = line.match(/^#+/)[0].length;
         blocks.push({ t: 'h' + level, text: line.replace(/^#+\s+/, '') });
       } else if (line === '***' || line === '---') {
-        flushPara(); flushUl(); flushQuote(); blocks.push({ t: 'hr' });
+        flushPara(); flushUl(); flushQuote(); flushTable(); blocks.push({ t: 'hr' });
+      } else if (tbl.length && /^\|?[\s:\-|]+\|?$/.test(line) && line.indexOf('-') !== -1) {
+        /* pipe-table separator row — skip */
+      } else if (line.indexOf(' | ') !== -1 || (line.charAt(0) === '|' && line.indexOf('|', 1) !== -1)) {
+        var cells = tableCells(line);
+        if (cells.length >= 2) { flushPara(); flushUl(); flushQuote(); tbl.push(cells); }
+        else { flushUl(); flushQuote(); flushTable(); para.push(line); }
       } else if (line.indexOf('> ') === 0) {
-        flushPara(); flushUl(); quote.push(line.slice(2));
+        flushPara(); flushUl(); flushTable(); quote.push(line.slice(2));
       } else if (line.indexOf('- ') === 0) {
-        flushPara(); flushQuote(); ul.push(line.slice(2));
+        flushPara(); flushQuote(); flushTable(); ul.push(line.slice(2));
       } else {
-        flushUl(); flushQuote(); para.push(line);
+        flushUl(); flushQuote(); flushTable(); para.push(line);
       }
     });
-    flushPara(); flushUl(); flushQuote();
+    flushPara(); flushUl(); flushQuote(); flushTable();
     return blocks;
   }
   function detectLang(text) {
@@ -694,10 +689,21 @@
     var dir = paraDir(b.text) === 'rtl' ? ' dir="rtl"' : '';
     if (b.t === 'h1') return '<h1' + dir + '>' + mdInline(b.text) + '</h1>';
     if (b.t === 'h2') return '<h2' + dir + '>' + mdInline(b.text) + '</h2>';
-    if (b.t === 'h3') return '<h3' + dir + '>' + mdInline(b.text) + '</h3>';
+    /* v32: h3 anchors feed the nested contents (nav + NCX). */
+    if (b.t === 'h3') return '<h3' + (b.anchorId ? ' id="' + b.anchorId + '"' : '') + dir + '>' + mdInline(b.text) + '</h3>';
     if (b.t === 'hr') return '<hr/>';
     if (b.t === 'quote') return '<blockquote><p' + dir + '>' + mdInline(b.text) + '</p></blockquote>';
     if (b.t === 'ul') return '<ul>' + b.items.map(function (it) { var id = paraDir(it) === 'rtl' ? ' dir="rtl"' : ''; return '<li' + id + '>' + mdInline(it) + '</li>'; }).join('') + '</ul>';
+    /* v32: real tables — first row is the header when there are 2+ rows. */
+    if (b.t === 'table') {
+      return '<table>' + b.rows.map(function (cells, ri) {
+        var tag = (ri === 0 && b.rows.length >= 2) ? 'th' : 'td';
+        return '<tr>' + cells.map(function (c) {
+          var cd = paraDir(c) === 'rtl' ? ' dir="rtl"' : '';
+          return '<' + tag + cd + '>' + mdInline(c) + '</' + tag + '>';
+        }).join('') + '</tr>';
+      }).join('') + '</table>';
+    }
     return '<p' + dir + '>' + mdInline(b.text) + '</p>';
   }
   /* v16: shared chapter split. (1) The book's printed contents
@@ -812,6 +818,18 @@
         if (fres && fres.ok) fontBuf = await fres.arrayBuffer();
       } catch (e) { fontBuf = null; }
     }
+    /* v32: embed Noto Naskh Arabic too (shipped in this repo), so
+       Arabic passages render in a proper naskh face like the
+       Calibre-route EPUBs. Same fetch pattern as Hind Siliguri. */
+    var naskhBuf = null;
+    var naskhUrls = ['NotoNaskhArabic-Regular.ttf',
+      'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notonaskharabic/NotoNaskhArabic-Regular.ttf'];
+    for (var ni = 0; ni < naskhUrls.length && !naskhBuf; ni++) {
+      try {
+        var nres = await fetch(naskhUrls[ni]);
+        if (nres && nres.ok) naskhBuf = await nres.arrayBuffer();
+      } catch (e) { naskhBuf = null; }
+    }
     /* v19: the cover used to live only in the metadata (the shelf
        thumbnail) — the reading order had no cover page, so opening
        the book jumped straight to the title page. Now the cover gets
@@ -820,21 +838,93 @@
       var coverHtml = '<div style="text-align:center;margin:0;padding:0"><img src="cover.' + cover.ext + '" alt="Cover" style="max-width:100%"/></div>';
       chapters.unshift({ title: (detectLang(title || '') === 'bn' ? 'প্রচ্ছদ' : 'Cover'), html: coverHtml });
     }
+    /* v32: Calibre-grade rendering. Footnote markers [[FN:id]] become
+       popup footnotes — a noteref link where the marker sits and a
+       footnote aside right after its block — numbered in document
+       order, the same pattern Calibre + our finisher produces.
+       Markers with no known text (pasted Markdown) drop cleanly.
+       Chapters gain h3 anchors and split into parts under ~150 KB,
+       breaking before an h3 where possible; the contents (nav + NCX)
+       nest each chapter's h3s under it. */
+    var fnTexts = state.footnotes || {};
+    var fnSeq = 0;
+    function renderBlock(b) {
+      var html = blockToXhtml(b);
+      var asides = '';
+      html = html.replace(/\[\[FN:(\d+)\]\]/g, function (m, id) {
+        if (!Object.prototype.hasOwnProperty.call(fnTexts, id)) return '';
+        fnSeq += 1;
+        var n = fnSeq;
+        asides += '<aside epub:type="footnote" id="fn' + n + '"><p>' + escapeHtml(cleanFnText(fnTexts[id])) + '</p></aside>';
+        return '<a epub:type="noteref" href="#fn' + n + '" id="fnref' + n + '"><sup>' + n + '</sup></a>';
+      });
+      return html + asides;
+    }
+    var SPLIT_LIMIT = 150 * 1024;
+    function estBytes(s) { return s.length * 2; }
+    var files = [];
+    chapters.forEach(function (ch) {
+      if (ch.html || !ch.blocks) {
+        files.push({ title: ch.navTitle || ch.title, body: ch.html || '', tocTitle: ch.navTitle || ch.title, subs: [] });
+        return;
+      }
+      var anchorSeq = 0;
+      ch.blocks.forEach(function (b) { if (b.t === 'h3') { anchorSeq += 1; b.anchorId = 's' + anchorSeq; } });
+      var rendered = ch.blocks.map(function (b) {
+        return { html: renderBlock(b), h3: b.t === 'h3' ? { id: b.anchorId, text: b.text } : null };
+      });
+      var chDir = (ch.heading && paraDir(ch.title) === 'rtl') ? ' dir="rtl"' : '';
+      var headHtml = ch.heading ? '<h2' + chDir + '>' + escapeHtml(ch.title) + '</h2>\n' : '';
+      var parts = [], cur = null;
+      rendered.forEach(function (r) {
+        if (!cur) cur = { items: [], size: estBytes(headHtml), h3s: [] };
+        var sz = estBytes(r.html);
+        if (cur.items.length && cur.size + sz > SPLIT_LIMIT && (r.h3 || cur.size > SPLIT_LIMIT)) {
+          parts.push(cur);
+          cur = { items: [], size: 0, h3s: [] };
+        }
+        cur.items.push(r.html);
+        cur.size += sz;
+        if (r.h3) cur.h3s.push(r.h3);
+      });
+      if (cur && cur.items.length) parts.push(cur);
+      if (!parts.length) parts.push({ items: [], size: 0, h3s: [] });
+      var firstIdx = files.length;
+      var subs = [];
+      parts.forEach(function (p, pi) {
+        p.h3s.forEach(function (h) { subs.push({ text: h.text, href: 'chap' + (firstIdx + pi + 1) + '.xhtml#' + h.id }); });
+      });
+      parts.forEach(function (p, pi) {
+        files.push({
+          title: ch.navTitle || ch.title,
+          body: (pi === 0 ? headHtml : '') + p.items.join('\n'),
+          tocTitle: pi === 0 ? (ch.navTitle || ch.title) : null,
+          subs: pi === 0 ? subs : []
+        });
+      });
+    });
+    files.forEach(function (f, i) { f.file = 'chap' + (i + 1) + '.xhtml'; });
+    /* v32: CSS matched to the Calibre pipeline (1.9 spacing, justified,
+       centred heading scale, naskh for Arabic, styled tables). */
+    var epubCss = (fontBuf ? "@font-face{font-family:'Hind Siliguri';src:url('fonts/HindSiliguri-Regular.ttf');}" : '')
+      + (naskhBuf ? "@font-face{font-family:'Noto Naskh Arabic';src:url('fonts/NotoNaskhArabic-Regular.ttf');}" : '')
+      + "body{font-family:'Hind Siliguri','Noto Naskh Arabic',serif;line-height:1.9;text-align:justify}"
+      + "h1{font-size:1.6em;text-align:center}h2{font-size:1.35em;text-align:center}h3{font-size:1.15em;text-align:center}"
+      + "p{margin:0 0 .8em}"
+      + "[dir=rtl]{text-align:right;font-family:'Noto Naskh Arabic','Hind Siliguri',serif}"
+      + "p[dir=\"rtl\"]{text-align:right}li[dir=\"rtl\"]{text-align:right}"
+      + "sup{font-size:.75em}aside[epub|type=\"footnote\"]{font-size:.9em}"
+      + "table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:.3em .5em;text-align:left}th{background:#eee}"
+      + "blockquote{margin:1em 0 1em 1em;padding-left:1em;border-left:3px solid #ccc}";
     var zip = new JSZip();
     zip.file('mimetype', 'application/epub', { compression: 'STORE' });
     zip.file('META-INF/container.xml', '<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
     var manifest = '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>';
     var spine = '';
-    chapters.forEach(function (ch, i) {
-      var file = 'chap' + (i + 1) + '.xhtml';
-      manifest += '<item id="chap' + (i + 1) + '" href="' + file + '" media-type="application/xhtml+xml"/>';
+    files.forEach(function (f, i) {
+      manifest += '<item id="chap' + (i + 1) + '" href="' + f.file + '" media-type="application/xhtml+xml"/>';
       spine += '<itemref idref="chap' + (i + 1) + '"/>';
-      var chTitle = ch.navTitle || ch.title;
-      var chDir = (ch.heading && paraDir(ch.title) === 'rtl') ? ' dir="rtl"' : '';
-      var body = ch.html ? ch.html : (ch.heading ? '<h2' + chDir + '>' + escapeHtml(ch.title) + '</h2>\n' : '') + ch.blocks.map(blockToXhtml).join('\n');
-      var epubCss = (fontBuf ? "@font-face{font-family:'Hind Siliguri';src:url('fonts/HindSiliguri-Regular.ttf');}" : '')
-        + "body{font-family:'Hind Siliguri',serif;line-height:1.7}h1,h2,h3{text-align:center}p{text-align:justify;margin:0 0 1em 0}p[dir=\"rtl\"]{text-align:right}li[dir=\"rtl\"]{text-align:right}blockquote{margin:1em 0 1em 1em;padding-left:1em;border-left:3px solid #ccc}";
-      zip.file('OEBPS/' + file, '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>' + escapeHtml(chTitle) + '</title><style>' + epubCss + '</style></head><body>' + body + '</body></html>');
+      zip.file('OEBPS/' + f.file, '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>' + escapeHtml(f.title) + '</title><style>' + epubCss + '</style></head><body>' + f.body + '</body></html>');
     });
     if (cover) {
       manifest += '<item id="cover" href="cover.' + cover.ext + '" media-type="' + cover.type + '" properties="cover-image"/>';
@@ -844,17 +934,35 @@
       manifest += '<item id="font-bn" href="fonts/HindSiliguri-Regular.ttf" media-type="application/x-font-ttf"/>';
       zip.file('OEBPS/fonts/HindSiliguri-Regular.ttf', fontBuf);
     }
+    if (naskhBuf) {
+      manifest += '<item id="font-ar" href="fonts/NotoNaskhArabic-Regular.ttf" media-type="application/x-font-ttf"/>';
+      zip.file('OEBPS/fonts/NotoNaskhArabic-Regular.ttf', naskhBuf);
+    }
     var modified = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
-    zip.file('OEBPS/content.opf', '<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="bookid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:title>' + escapeXml(title) + '</dc:title><dc:creator>' + escapeXml(author || creditName()) + '</dc:creator><dc:language>' + lang + '</dc:language><dc:identifier id="bookid">' + uid + '</dc:identifier><meta property="dcterms:modified">' + modified + '</meta>' + (cover ? '<meta name="cover" content="cover"/>' : '') + '</metadata><manifest>' + manifest + '</manifest><spine toc="ncx">' + spine + '</spine></package>');
-    var nav = chapters.map(function (ch, i) {
-      return '<navPoint id="nav' + (i + 1) + '" playOrder="' + (i + 1) + '"><navLabel><text>' + escapeXml(ch.navTitle || ch.title) + '</text></navLabel><content src="chap' + (i + 1) + '.xhtml"/></navPoint>';
+    zip.file('OEBPS/content.opf', '<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="bookid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:title>' + escapeXml(title) + '</dc:title><dc:creator>' + escapeXml(author || creditName()) + '</dc:creator><dc:publisher>Our Boighar</dc:publisher><dc:language>' + lang + '</dc:language><dc:identifier id="bookid">' + uid + '</dc:identifier><meta property="dcterms:modified">' + modified + '</meta>' + (cover ? '<meta name="cover" content="cover"/>' : '') + '</metadata><manifest>' + manifest + '</manifest><spine toc="ncx">' + spine + '</spine></package>');
+    var tocFiles = files.filter(function (f) { return f.tocTitle; });
+    var playOrder = 0, anySubs = false;
+    var nav = tocFiles.map(function (f) {
+      var myOrder = ++playOrder;
+      var subs = '';
+      if (f.subs && f.subs.length) {
+        anySubs = true;
+        subs = f.subs.map(function (s) {
+          var o = ++playOrder;
+          return '<navPoint id="nav' + o + '" playOrder="' + o + '"><navLabel><text>' + escapeXml(s.text) + '</text></navLabel><content src="' + s.href + '"/></navPoint>';
+        }).join('');
+      }
+      return '<navPoint id="nav' + myOrder + '" playOrder="' + myOrder + '"><navLabel><text>' + escapeXml(f.tocTitle) + '</text></navLabel><content src="' + f.file + '"/>' + subs + '</navPoint>';
     }).join('');
     var navLabel = detectLang(title || '') === 'bn' ? 'সূচিপত্র' : 'Contents';
-    var navDoc = chapters.map(function (ch, i) {
-      return '<li><a href="chap' + (i + 1) + '.xhtml">' + escapeHtml(ch.navTitle || ch.title) + '</a></li>';
+    var navDoc = tocFiles.map(function (f) {
+      var subs = (f.subs && f.subs.length)
+        ? '<ol>' + f.subs.map(function (s) { return '<li><a href="' + s.href + '">' + escapeHtml(s.text) + '</a></li>'; }).join('') + '</ol>'
+        : '';
+      return '<li><a href="' + f.file + '">' + escapeHtml(f.tocTitle) + '</a>' + subs + '</li>';
     }).join('');
     zip.file('OEBPS/nav.xhtml', '<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>' + escapeHtml(title) + '</title></head><body><nav epub:type="toc"><h2>' + navLabel + '</h2><ol>' + navDoc + '</ol></nav></body></html>');
-    zip.file('OEBPS/toc.ncx', '<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="' + uid + '"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>' + escapeXml(title) + '</text></docTitle><navMap>' + nav + '</navMap></ncx>');
+    zip.file('OEBPS/toc.ncx', '<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="' + uid + '"/><meta name="dtb:depth" content="' + (anySubs ? '2' : '1') + '"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>' + escapeXml(title) + '</text></docTitle><navMap>' + nav + '</navMap></ncx>');
     return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
   }
   if (proofEpubBtn) proofEpubBtn.addEventListener('click', async function () {
@@ -873,6 +981,171 @@
     }
     proofEpubBtn.disabled = false;
   });
+  /* v13 one-click PDF: the book page is rendered in a hidden iframe
+     and rasterised to a real PDF with html2canvas + jsPDF — one tap,
+     no print dialog. Honest trade-off, stated in the guide: the PDF
+     pages are images, so the text is not selectable. Rasterising
+     (not a script text layout) is what keeps Bengali/Arabic shaping
+     correct, which text-based PDF libraries break. */
+  function buildBookHtml(md, title, author) {
+    var blocks = mdToBlocks(md);
+    var chapters = splitChapters(blocks, title);
+    var sections = ['<section class="titlepage"><h1>' + escapeHtml(title) + '</h1>' + (author ? '<p>' + escapeHtml(author) + '</p>' : '') + '</section>'];
+    /* v11: the first, heading-less section is the book's front matter
+       (title repeat, মূল / অনুবাদ / প্রকাশনা lines) — centre it like
+       the title page, but only when real chapters follow it. */
+    var hasHeaded = chapters.some(function (c) { return c.heading; });
+    chapters.forEach(function (ch, ci) {
+      var cls = (hasHeaded && ci === 0 && !ch.heading) ? 'chapter frontmatter' : 'chapter';
+      /* v32: the PDF path has no popups — footnote markers become
+         inline bracketed references, as before. */
+      var bodyHtml = ch.blocks.map(function (b) {
+        return blockToXhtml(b).replace(/\[\[FN:(\d+)\]\]/g, function (m, id) {
+          var t = (state.footnotes || {})[id];
+          return t ? ' [' + escapeHtml(cleanFnText(t)) + ']' : '';
+        });
+      }).join('\n');
+      sections.push('<section class="' + cls + '">' + (ch.heading ? '<h2>' + escapeHtml(ch.title) + '</h2>' : '') + bodyHtml + '</section>');
+    });
+    sections.push('<section class="chapter">' + creditBlockHtml(title) + '</section>');
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title><link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;700&family=Noto+Serif+Bengali:wght@500;700&display=swap" rel="stylesheet"><style>'
+      + 'body{font-family:"Hind Siliguri","Noto Serif Bengali",serif;line-height:1.7;max-width:700px;margin:0 auto;padding:24px}'
+      + 'h1,h2,h3{text-align:center}p{text-align:justify;margin:0 0 1em 0}'
+      + '.titlepage{text-align:center;margin-top:30%}.titlepage p{text-align:center}.frontmatter p{text-align:center}.chapter{page-break-before:always}.titlepage{page-break-before:auto}'
+      + '</style></head><body>'
+      + sections.join('\n') + '</body></html>';
+  }
+  /* v14: paginate BEFORE rasterising. A browser canvas caps at
+     16,384 px tall — a long chapter rendered as one canvas silently
+     comes back blank, which is why v13 PDFs had a good first/last
+     page and blank pages between. Each page-group below is one A4
+     page tall (~990 px), so no canvas ever nears the cap, and a
+     paragraph is never cut in half across pages. */
+  var pdfRasterCode = [
+  "(function () {",
+  "  function fail() { try { window.parent.postMessage('oem-pdf-error', '*'); } catch (e) {} }",
+  "  function makePage(sec, w) {",
+  "    var d = document.createElement('div');",
+  "    d.className = sec.className;",
+  "    d.style.width = w + 'px';",
+  "    document.body.appendChild(d);",
+  "    return d;",
+  "  }",
+  "  function paginate() {",
+  "    var pages = [];",
+  "    var sections = document.querySelectorAll('section');",
+  "    var pagePx = 0;",
+  "    for (var si = 0; si < sections.length; si++) {",
+  "      var sec = sections[si];",
+  "      var w = sec.clientWidth || 700;",
+  "      if (!pagePx) pagePx = Math.round(w * 297 / 210);",
+  "      var pageDiv = makePage(sec, w);",
+  "      var kids = Array.prototype.slice.call(sec.children);",
+  "      for (var ki = 0; ki < kids.length; ki++) {",
+  "        var kid = kids[ki];",
+  "        var tag = kid.tagName;",
+  "        if ((tag === 'H2' || tag === 'H3') && pageDiv.children.length > 0 && pageDiv.offsetHeight > pagePx * 0.85) {",
+  "          pages.push(pageDiv); pageDiv = makePage(sec, w);",
+  "        }",
+  "        pageDiv.appendChild(kid);",
+  "        if (pageDiv.offsetHeight > pagePx && pageDiv.children.length > 1) {",
+  "          var last = pageDiv.lastChild;",
+  "          pages.push(pageDiv);",
+  "          pageDiv = makePage(sec, w);",
+  "          pageDiv.appendChild(last);",
+  "        }",
+  "      }",
+  "      if (pageDiv.children.length) pages.push(pageDiv);",
+  "    }",
+  "    return pages;",
+  "  }",
+  "  function start() {",
+  "    try {",
+  "      var pages = paginate();",
+  "      var pdf = new jspdf.jsPDF('p', 'mm', 'a4');",
+  "      var firstPage = true;",
+  "      var idx = 0;",
+  "      function next() {",
+  "        if (idx >= pages.length) {",
+  "          try { pdf.save(document.title + '.pdf'); } catch (e) { fail(); return; }",
+  "          try { window.parent.postMessage('oem-pdf-done', '*'); } catch (e) {}",
+  "          return;",
+  "        }",
+  "        try { window.parent.postMessage({ type: 'oem-pdf-progress', page: idx + 1, total: pages.length }, '*'); } catch (e) {}",
+  "        html2canvas(pages[idx], { scale: 1.5, backgroundColor: '#ffffff' }).then(function (canvas) {",
+  "          var pxPerMm = canvas.width / 210;",
+  "          var imgHmm = canvas.height / pxPerMm;",
+  "          var y = 0;",
+  "          while (y < imgHmm) {",
+  "            var sliceHmm = Math.min(297, imgHmm - y);",
+  "            var slicePx = Math.max(1, Math.round(sliceHmm * pxPerMm));",
+  "            var sc = document.createElement('canvas');",
+  "            sc.width = canvas.width; sc.height = slicePx;",
+  "            var ctx = sc.getContext('2d');",
+  "            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, sc.width, sc.height);",
+  "            ctx.drawImage(canvas, 0, -Math.round(y * pxPerMm));",
+  "            if (!firstPage) pdf.addPage(); else firstPage = false;",
+  "            pdf.addImage(sc.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, sliceHmm);",
+  "            y += sliceHmm;",
+  "          }",
+  "          idx++; next();",
+  "        }).catch(fail);",
+  "      }",
+  "      next();",
+  "    } catch (e) { fail(); }",
+  "  }",
+  "  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { setTimeout(start, 300); }); }",
+  "  else { setTimeout(start, 800); }",
+  "})();"
+  ].join("\n");
+  function makePdfDownload(md, title, author) {
+    finalStatusEl.textContent = L('Making the PDF… (one click — no print dialog. Long books can take a while.)',
+      'PDF বানানো হচ্ছে… (এক ক্লিকেই — কোনো প্রিন্ট ডায়ালগ নয়। বড় বইয়ে কিছুটা সময় লাগতে পারে।)');
+    var html = buildBookHtml(md, title, author);
+    var frame = document.createElement('iframe');
+    frame.style.position = 'fixed'; frame.style.left = '-12000px'; frame.style.top = '0';
+    frame.style.width = '794px'; frame.style.border = '0';
+    document.body.appendChild(frame);
+    var fdoc = frame.contentDocument || (frame.contentWindow && frame.contentWindow.document);
+    function cleanup() { if (frame.remove) frame.remove(); window.removeEventListener('message', onMsg); }
+    function fail() {
+      finalStatusEl.textContent = L('PDF could not be made — check your connection and try again.',
+        'PDF বানানো যায়নি — সংযোগ দেখে আবার চেষ্টা করুন।');
+      cleanup();
+    }
+    function onMsg(e) {
+      if (e.source !== frame.contentWindow) return;
+      if (e.data && e.data.type === 'oem-pdf-progress') {
+        finalStatusEl.textContent = L('Making the PDF… page ' + e.data.page + ' of ' + e.data.total + '.',
+          'PDF বানানো হচ্ছে… ' + e.data.total + ' পৃষ্ঠার মধ্যে ' + e.data.page + ' নম্বর।');
+        return;
+      }
+      if (e.data === 'oem-pdf-done') {
+        finalStatusEl.textContent = L('PDF downloaded.', 'PDF ডাউনলোড হয়েছে।');
+        cleanup();
+      } else if (e.data === 'oem-pdf-error') { fail(); }
+    }
+    window.addEventListener('message', onMsg);
+    try {
+      fdoc.open(); fdoc.write(html); fdoc.close();
+      if (fdoc.body && fdoc.body.scrollHeight) { try { frame.style.height = fdoc.body.scrollHeight + 'px'; } catch (e) {} }
+    } catch (e) { fail(); return; }
+    var s1 = fdoc.createElement('script');
+    s1.onerror = fail;
+    s1.onload = function () {
+      var s2 = fdoc.createElement('script');
+      s2.onerror = fail;
+      s2.onload = function () {
+        var s3 = fdoc.createElement('script');
+        s3.textContent = pdfRasterCode;
+        fdoc.body.appendChild(s3);
+      };
+      s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      fdoc.body.appendChild(s2);
+    };
+    s1.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+    fdoc.body.appendChild(s1);
+  }
 
   /* ---- Step 3: Google Doc .docx in, EPUB/PDF out ---- */
   if (docFileEl) docFileEl.addEventListener('change', async function () {
@@ -888,6 +1161,7 @@
         'ডকুমেন্ট লোড হয়েছে — নিচে ফরম্যাট বাছুন।');
     } catch (e) {
       state.proofText = '';
+      state.footnotes = {};
       if (proofEpubBtn) proofEpubBtn.disabled = true;
       docFileStatusEl.textContent = L('Could not read that .docx: ', 'এই .docx পড়া যায়নি: ') + e.message;
     }
